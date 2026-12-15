@@ -1,0 +1,5 @@
+dist/
+obj/
+bin/
+*.zip
+!RelicLedger-v*.zip

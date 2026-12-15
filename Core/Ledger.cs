@@ -1,0 +1,396 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json.Serialization;
+
+namespace RelicLedger.Core;
+
+public enum Metric
+{
+    Damage, CardsDrawn, Healing, BlockGained, HealthSaved, Energy,
+    Activations, PowersApplied, BonusDamage, DamageReduced
+}
+
+/// <summary>An owner's relic type. Duplicate copies of the same relic are grouped.</summary>
+public sealed record RelicSource(string OwnerId, string RelicId, string DisplayName)
+{
+    [JsonIgnore]
+    public string Key => OwnerId + "\u001f" + RelicId;
+}
+
+public sealed record MetricTotals
+{
+    public decimal Damage { get; init; }
+    public decimal CardsDrawn { get; init; }
+    public decimal Healing { get; init; }
+    public decimal BlockGained { get; init; }
+    public decimal HealthSaved { get; init; }
+    public decimal Energy { get; init; }
+    public decimal Activations { get; init; }
+    public decimal PowersApplied { get; init; }
+    public decimal BonusDamage { get; init; }
+    public decimal DamageReduced { get; init; }
+
+    public decimal Get(Metric metric) => metric switch
+    {
+        Metric.Damage => Damage,
+        Metric.CardsDrawn => CardsDrawn,
+        Metric.Healing => Healing,
+        Metric.BlockGained => BlockGained,
+        Metric.HealthSaved => HealthSaved,
+        Metric.Energy => Energy,
+        Metric.Activations => Activations,
+        Metric.PowersApplied => PowersApplied,
+        Metric.BonusDamage => BonusDamage,
+        Metric.DamageReduced => DamageReduced,
+        _ => throw new ArgumentOutOfRangeException(nameof(metric))
+    };
+
+    internal MetricTotals Add(Metric metric, decimal amount) => metric switch
+    {
+        Metric.Damage => this with { Damage = Damage + amount },
+        Metric.CardsDrawn => this with { CardsDrawn = CardsDrawn + amount },
+        Metric.Healing => this with { Healing = Healing + amount },
+        Metric.BlockGained => this with { BlockGained = BlockGained + amount },
+        Metric.HealthSaved => this with { HealthSaved = HealthSaved + amount },
+        Metric.Energy => this with { Energy = Energy + amount },
+        Metric.Activations => this with { Activations = Activations + amount },
+        Metric.PowersApplied => this with { PowersApplied = PowersApplied + amount },
+        Metric.BonusDamage => this with { BonusDamage = BonusDamage + amount },
+        Metric.DamageReduced => this with { DamageReduced = DamageReduced + amount },
+        _ => throw new ArgumentOutOfRangeException(nameof(metric))
+    };
+}
+
+public sealed record RelicSnapshot(RelicSource Source, MetricTotals Totals);
+public sealed record FightSnapshot(string Id, string Label, bool Completed, IReadOnlyList<RelicSnapshot> Relics);
+public sealed record BlockLotSnapshot(string? SourceKey, decimal Amount);
+public sealed record CreatureBlockSnapshot(string CreatureId, IReadOnlyList<BlockLotSnapshot> Lots);
+public sealed record LedgerSnapshot(
+    int SchemaVersion,
+    string RunId,
+    DateTimeOffset StartedUtc,
+    string? ActiveFightId,
+    IReadOnlyList<RelicSnapshot> Relics,
+    IReadOnlyList<FightSnapshot> Fights,
+    IReadOnlyList<CreatureBlockSnapshot> Block);
+
+/// <summary>
+/// Local, observational statistics. Record amounts actually resolved by the game,
+/// rather than card text, intended healing, or unconsumed block.
+/// </summary>
+public sealed class Ledger
+{
+    public const int SchemaVersion = 1;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, RelicSnapshot> _relics = new(StringComparer.Ordinal);
+    private readonly List<Fight> _fights = new();
+    private readonly Dictionary<string, Queue<BlockLotSnapshot>> _block = new(StringComparer.Ordinal);
+    private Fight? _active;
+
+    public string RunId { get; private set; }
+    public DateTimeOffset StartedUtc { get; private set; }
+    public string? ActiveFightId { get { lock (_gate) return _active?.Id; } }
+
+    private sealed class Fight
+    {
+        public string Id { get; }
+        public string Label { get; set; }
+        public bool Completed { get; set; }
+        public Dictionary<string, RelicSnapshot> Relics { get; } = new(StringComparer.Ordinal);
+        public Fight(string id, string label) { Id = id; Label = label; }
+    }
+
+    public Ledger(string runId)
+    {
+        RunId = Required(runId, nameof(runId));
+        StartedUtc = DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Only call on a confirmed new run; the same ID leaves data intact.</summary>
+    public bool StartRun(string runId)
+    {
+        Required(runId, nameof(runId));
+        lock (_gate)
+        {
+            if (RunId == runId) return false;
+            RunId = runId;
+            StartedUtc = DateTimeOffset.UtcNow;
+            _relics.Clear(); _fights.Clear(); _block.Clear(); _active = null;
+            return true;
+        }
+    }
+
+    public void Register(RelicSource source)
+    {
+        ValidateSource(source);
+        lock (_gate) RegisterLocked(source);
+    }
+
+    /// <summary>Include an owned relic in the active fight even before it has any measured effect.</summary>
+    public void RegisterForFight(RelicSource source)
+    {
+        ValidateSource(source);
+        lock (_gate)
+        {
+            RegisterLocked(source);
+            if (_active is not null && !_active.Relics.ContainsKey(source.Key))
+                _active.Relics[source.Key] = new(source, new());
+        }
+    }
+
+    private void RegisterLocked(RelicSource source)
+    {
+        if (_relics.TryGetValue(source.Key, out var row))
+            _relics[source.Key] = row with { Source = source };
+        else
+            _relics[source.Key] = new(source, new());
+    }
+
+    public void Record(RelicSource source, Metric metric, decimal amount)
+    {
+        ValidateSource(source);
+        Nonnegative(amount);
+        if (!Enum.IsDefined(typeof(Metric), metric)) throw new ArgumentOutOfRangeException(nameof(metric));
+        lock (_gate)
+        {
+            RegisterLocked(source);
+            if (amount == 0) return;
+            var row = _relics[source.Key];
+            _relics[source.Key] = row with { Totals = row.Totals.Add(metric, amount) };
+            if (_active is not null)
+            {
+                if (!_active.Relics.TryGetValue(source.Key, out var fightRow)) fightRow = new(source, new());
+                _active.Relics[source.Key] = fightRow with { Source = source, Totals = fightRow.Totals.Add(metric, amount) };
+            }
+        }
+    }
+
+    /// <summary>
+    /// New IDs create a fight; an active ID resumes it. A completed ID is a no-op,
+    /// preventing repeated lifecycle notifications from creating another fight.
+    /// </summary>
+    public bool BeginFight(string id, string label)
+    {
+        Required(id, nameof(id));
+        Required(label, nameof(label));
+        lock (_gate)
+        {
+            var existing = _fights.FirstOrDefault(f => f.Id == id);
+            if (existing is not null)
+            {
+                if (existing.Completed) return false;
+                _active = existing;
+                existing.Label = label;
+                return false;
+            }
+            if (_active is not null) _active.Completed = true;
+            _block.Clear();
+            _active = new(id, label);
+            _fights.Add(_active);
+            return true;
+        }
+    }
+
+    public void EndFight()
+    {
+        lock (_gate)
+        {
+            if (_active is not null) _active.Completed = true;
+            _active = null;
+            _block.Clear();
+        }
+    }
+
+    /// <summary>Use when block expires, is removed, or is replaced without absorbing damage.</summary>
+    public void ClearBlock(string creatureId)
+    {
+        Required(creatureId, nameof(creatureId));
+        lock (_gate) _block.Remove(creatureId);
+    }
+
+    public decimal BlockAmount(string creatureId)
+    {
+        Required(creatureId, nameof(creatureId));
+        lock (_gate) return _block.TryGetValue(creatureId, out var lots) ? lots.Sum(l => l.Amount) : 0;
+    }
+
+    /// <summary>Remove expired or otherwise lost block without crediting health saved.</summary>
+    public decimal DiscardBlock(string creatureId, decimal amount)
+    {
+        Required(creatureId, nameof(creatureId));
+        Nonnegative(amount);
+        lock (_gate)
+        {
+            if (!_block.TryGetValue(creatureId, out var lots)) return 0;
+            var removed = Math.Min(amount, lots.Sum(l => l.Amount));
+            var remaining = amount;
+            var retained = new Queue<BlockLotSnapshot>();
+            while (lots.Count > 0)
+            {
+                var lot = lots.Dequeue();
+                var discard = Math.Min(remaining, lot.Amount);
+                remaining -= discard;
+                if (discard < lot.Amount) retained.Enqueue(lot with { Amount = lot.Amount - discard });
+            }
+            if (retained.Count == 0) _block.Remove(creatureId);
+            else _block[creatureId] = retained;
+            return removed;
+        }
+    }
+
+    /// <summary>
+    /// Match observed block after a resume or an uninstrumented change. New block
+    /// is unattributed; removed block earns no health-saved credit.
+    /// </summary>
+    public void ReconcileBlock(string creatureId, decimal actualAmount)
+    {
+        Required(creatureId, nameof(creatureId));
+        Nonnegative(actualAmount);
+        lock (_gate)
+        {
+            var tracked = BlockAmount(creatureId);
+            if (actualAmount > tracked) GainBlock(creatureId, actualAmount - tracked);
+            else if (actualAmount < tracked) DiscardBlock(creatureId, tracked - actualAmount);
+        }
+    }
+
+    /// <summary>
+    /// Track all block, including card block with a null source, so a relic is
+    /// credited only for its FIFO share of block actually consumed by a hit.
+    /// </summary>
+    public void GainBlock(string creatureId, decimal amount, RelicSource? source = null)
+    {
+        Required(creatureId, nameof(creatureId));
+        Nonnegative(amount);
+        if (source is not null) ValidateSource(source);
+        lock (_gate)
+        {
+            if (source is not null) Record(source, Metric.BlockGained, amount);
+            if (amount == 0) return;
+            if (!_block.TryGetValue(creatureId, out var lots)) _block[creatureId] = lots = new();
+            lots.Enqueue(new(source?.Key, amount));
+        }
+    }
+
+    /// <summary>
+    /// Consume only block that the game reports absorbed damage. Returns credited
+    /// relic block, capped by tracked lots; unattributed block absorbs its share.
+    /// </summary>
+    public decimal ConsumeBlock(string creatureId, decimal amount)
+    {
+        Required(creatureId, nameof(creatureId));
+        Nonnegative(amount);
+        lock (_gate)
+        {
+            if (!_block.TryGetValue(creatureId, out var lots)) return 0;
+            decimal credited = 0;
+            while (amount > 0 && lots.Count > 0)
+            {
+                var lot = lots.Dequeue();
+                var consumed = Math.Min(amount, lot.Amount);
+                amount -= consumed;
+                if (lot.SourceKey is not null && _relics.TryGetValue(lot.SourceKey, out var row))
+                {
+                    Record(row.Source, Metric.HealthSaved, consumed);
+                    credited += consumed;
+                }
+                if (consumed < lot.Amount)
+                {
+                    // Queue has no prepend operation. Preserve chronological order.
+                    var rest = lots.ToArray();
+                    lots.Clear();
+                    lots.Enqueue(lot with { Amount = lot.Amount - consumed });
+                    foreach (var next in rest) lots.Enqueue(next);
+                }
+            }
+            if (lots.Count == 0) _block.Remove(creatureId);
+            return credited;
+        }
+    }
+
+    public LedgerSnapshot Snapshot()
+    {
+        lock (_gate)
+            return new(SchemaVersion, RunId, StartedUtc, _active?.Id,
+                _relics.Values.ToArray(),
+                _fights.Select(f => new FightSnapshot(f.Id, f.Label, f.Completed, f.Relics.Values.ToArray())).ToArray(),
+                _block.Select(kv => new CreatureBlockSnapshot(kv.Key, kv.Value.ToArray())).ToArray());
+    }
+
+    public static Ledger Restore(LedgerSnapshot snapshot)
+    {
+        if (snapshot is null) throw new ArgumentNullException(nameof(snapshot));
+        if (snapshot.SchemaVersion != SchemaVersion)
+            throw new InvalidDataException($"Unsupported Relic Ledger schema {snapshot.SchemaVersion}.");
+        var ledger = new Ledger(snapshot.RunId) { StartedUtc = snapshot.StartedUtc };
+        if (snapshot.Relics is null || snapshot.Fights is null || snapshot.Block is null)
+            throw new InvalidDataException("Incomplete Relic Ledger snapshot.");
+        foreach (var row in snapshot.Relics)
+        {
+            ValidateRow(row);
+            if (!ledger._relics.TryAdd(row.Source.Key, row)) throw new InvalidDataException("Duplicate relic source.");
+        }
+        var fightIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var saved in snapshot.Fights)
+        {
+            Required(saved.Id, nameof(saved.Id));
+            if (!fightIds.Add(saved.Id)) throw new InvalidDataException("Duplicate fight ID.");
+            var fight = new Fight(saved.Id, saved.Label) { Completed = saved.Completed };
+            foreach (var row in saved.Relics)
+            {
+                ValidateRow(row);
+                if (!ledger._relics.ContainsKey(row.Source.Key)) throw new InvalidDataException("Unknown fight relic source.");
+                if (!fight.Relics.TryAdd(row.Source.Key, row)) throw new InvalidDataException("Duplicate fight relic source.");
+            }
+            ledger._fights.Add(fight);
+        }
+        if (snapshot.ActiveFightId is not null)
+        {
+            ledger._active = ledger._fights.FirstOrDefault(f => f.Id == snapshot.ActiveFightId && !f.Completed)
+                ?? throw new InvalidDataException("Active fight does not exist or is already complete.");
+        }
+        if (ledger._fights.Any(f => !f.Completed && f != ledger._active))
+            throw new InvalidDataException("Snapshot contains an inactive unfinished fight.");
+        foreach (var creature in snapshot.Block)
+        {
+            Required(creature.CreatureId, nameof(creature.CreatureId));
+            var lots = new Queue<BlockLotSnapshot>();
+            foreach (var lot in creature.Lots)
+            {
+                Nonnegative(lot.Amount);
+                if (lot.SourceKey is not null && !ledger._relics.ContainsKey(lot.SourceKey))
+                    throw new InvalidDataException("Unknown block relic source.");
+                if (lot.Amount > 0) lots.Enqueue(lot);
+            }
+            if (!ledger._block.TryAdd(creature.CreatureId, lots)) throw new InvalidDataException("Duplicate block creature.");
+        }
+        return ledger;
+    }
+
+    private static void ValidateRow(RelicSnapshot row)
+    {
+        if (row is null || row.Totals is null) throw new InvalidDataException("Missing relic statistics.");
+        ValidateSource(row.Source);
+        foreach (Metric metric in Enum.GetValues(typeof(Metric))) Nonnegative(row.Totals.Get(metric));
+    }
+
+    private static void ValidateSource(RelicSource source)
+    {
+        if (source is null) throw new ArgumentNullException(nameof(source));
+        Required(source.OwnerId, nameof(source.OwnerId));
+        Required(source.RelicId, nameof(source.RelicId));
+        Required(source.DisplayName, nameof(source.DisplayName));
+        if (source.OwnerId.Contains('\u001f') || source.RelicId.Contains('\u001f'))
+            throw new ArgumentException("Relic identifiers cannot contain the unit separator.");
+    }
+
+    private static string Required(string value, string name) =>
+        !string.IsNullOrWhiteSpace(value) ? value : throw new ArgumentException("A value is required.", name);
+
+    private static void Nonnegative(decimal amount)
+    {
+        if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount), "Statistics must be nonnegative.");
+    }
+}

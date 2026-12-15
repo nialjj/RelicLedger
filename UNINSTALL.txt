@@ -1,0 +1,2 @@
+Close the game. Remove only the Slay the Spire 2/mods/RelicLedger folder.
+Statistics reports remain in the mod's data folder so you can retain them.

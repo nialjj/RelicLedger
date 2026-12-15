@@ -1,0 +1,320 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Saves.Managers;
+using RelicLedger.Core;
+
+namespace RelicLedger.Game;
+
+/// <summary>
+/// Lifecycle and sidecar storage. Live reports are independent from checkpoints: a
+/// continued game restores only stats captured with a successful game save.
+/// </summary>
+public static class Tracker
+{
+    public static object Gate { get; } = new();
+    public static Ledger? Current { get; private set; }
+    public static string Status { get; private set; } = "Relic Ledger ready. Start or continue a run.";
+    private static IRunState? _state;
+    private static long _startTime;
+    private static bool _installed;
+    private static string? _storageDirectory;
+    private static readonly Dictionary<Player, Action<RelicModel>> RelicSubscriptions = new();
+    private static readonly HashSet<string> LoggedErrors = new(StringComparer.Ordinal);
+
+    public static void Install(Harmony harmony)
+    {
+        if (_installed) return;
+        harmony.Patch(AccessTools.Method(typeof(RunManager), "InitializeShared"),
+            postfix: new HarmonyMethod(typeof(Tracker), nameof(AfterInitializeShared)));
+        harmony.Patch(AccessTools.Method(typeof(RunSaveManager), "SaveRun", new[] { typeof(SerializableRun), typeof(bool) }),
+            prefix: new HarmonyMethod(typeof(Tracker), nameof(BeforeSaveRun)),
+            postfix: new HarmonyMethod(typeof(Tracker), nameof(AfterSaveRun)));
+        harmony.Patch(AccessTools.Method(typeof(RunManager), "OnEnded"),
+            postfix: new HarmonyMethod(typeof(Tracker), nameof(AfterRunEnded)));
+        RunManager.Instance.RunStarted += OnRunStarted;
+        RunManager.Instance.RoomEntered += Save;
+        RunManager.Instance.RoomExited += Save;
+        CombatManager.Instance.CombatSetUp += OnCombatSetUp;
+        CombatManager.Instance.CombatEnded += OnCombatEnded;
+        CombatManager.Instance.TurnEnded += _ => Save();
+        _installed = true;
+        Log("Lifecycle hooks installed; reports and reload checkpoints are kept separately.");
+    }
+
+    private static string StorageDirectory
+    {
+        get
+        {
+            if (_storageDirectory != null) return _storageDirectory;
+            string root;
+            try { root = OS.GetUserDataDir(); }
+            catch { root = ""; }
+            if (string.IsNullOrWhiteSpace(root))
+                root = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData), "SlayTheSpire2");
+            return _storageDirectory = Path.Combine(root, "mod_configs", "RelicLedger");
+        }
+    }
+
+    private static string ReportPath(string runId) => Path.Combine(StorageDirectory, "reports", runId + ".json");
+    private static string CheckpointPath(string runId) => Path.Combine(StorageDirectory, "checkpoints", runId + ".json");
+
+    private static IRunState? ManagerState(RunManager manager)
+        => AccessTools.Property(typeof(RunManager), "State").GetValue(manager) as IRunState;
+
+    private static void AfterInitializeShared(RunManager __instance, long startTime)
+        => Guard("run initialization", () =>
+        {
+            var state = ManagerState(__instance);
+            if (state != null) LoadRun(state, startTime);
+        });
+
+    private static void OnRunStarted(RunState state)
+        => Guard("run start", () =>
+        {
+            EnsureLoaded(state);
+            RegisterOwnedRelics(state);
+            Save();
+        });
+
+    private static void EnsureLoaded(IRunState state)
+    {
+        if (ReferenceEquals(state, _state) && Current != null) return;
+        var start = AccessTools.Field(typeof(RunManager), "_startTime").GetValue(RunManager.Instance);
+        LoadRun(state, start is long value ? value : 0);
+    }
+
+    private static void LoadRun(IRunState state, long startTime)
+    {
+        if (state == null) return;
+        lock (Gate)
+        {
+            // A new state object can represent a reload of the same run. Always restore
+            // its checkpoint rather than keeping effects from the abandoned attempt.
+            if (ReferenceEquals(state, _state) && Current != null && _startTime == startTime) return;
+            Save();
+            foreach (var subscription in RelicSubscriptions)
+                subscription.Key.RelicObtained -= subscription.Value;
+            RelicSubscriptions.Clear();
+
+            var identity = startTime.ToString(CultureInfo.InvariantCulture) + ":" +
+                state.Rng.Seed.ToString(CultureInfo.InvariantCulture) + ":" +
+                string.Join(",", state.Players.Select(p => p.NetId).OrderBy(x => x));
+            var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant()[..24];
+            _state = state;
+            _startTime = startTime;
+            Ledger? restored = null;
+            try { restored = LedgerStore.Load(CheckpointPath(id)); }
+            catch (Exception ex) { LogError("load checkpoint", ex); }
+            var compatible = restored != null && restored.RunId == id;
+            Current = compatible ? restored : new Ledger(id);
+            Status = compatible
+                ? "Restored statistics from the game's last successful save."
+                : "Tracking this run. Effects before Relic Ledger was enabled are unavailable.";
+            foreach (var player in state.Players)
+            {
+                Action<RelicModel> handler = relic => Guard("relic obtained", () =>
+                {
+                    Source(relic);
+                    Save();
+                });
+                player.RelicObtained += handler;
+                RelicSubscriptions[player] = handler;
+            }
+            RegisterOwnedRelics(state);
+            WriteMetadata();
+            Log("Tracking run " + id + (compatible ? " (checkpoint restored)." : " (new statistics)."));
+        }
+    }
+
+    private static void RegisterOwnedRelics(IRunState state)
+    {
+        foreach (var player in state.Players)
+            foreach (var relic in player.Relics)
+                Source(relic);
+    }
+
+    public static RelicSource? Source(RelicModel relic)
+    {
+        try
+        {
+            if (relic == null || relic.IsCanonical || !relic.IsMutable) return null;
+            var owner = relic.Owner;
+            if (owner == null || owner.RunState == null) return null;
+            // Run-history and compendium relics must never initialize a tracked run.
+            if (!ReferenceEquals(owner.RunState, ManagerState(RunManager.Instance))) return null;
+            lock (Gate)
+            {
+                EnsureLoaded(owner.RunState);
+                if (Current == null) return null;
+                var name = relic.Id.Entry;
+                try { name = relic.Title.GetFormattedText(); } catch { }
+                var source = new RelicSource(owner.NetId.ToString(CultureInfo.InvariantCulture), relic.Id.ToString(), name);
+                Current.Register(source);
+                // This also creates a zero-value row when a relic is acquired midfight.
+                Current.RegisterForFight(source);
+                return source;
+            }
+        }
+        catch (Exception ex) { LogError("resolve relic source", ex); return null; }
+    }
+
+    public static void Record(RelicSource? source, Metric metric, decimal amount)
+    {
+        if (source == null || amount <= 0) return;
+        Guard("record " + metric, () => { lock (Gate) Current?.Record(source, metric, amount); });
+    }
+
+    private static void OnCombatSetUp(CombatState combat)
+        => Guard("combat setup", () =>
+        {
+            lock (Gate)
+            {
+                EnsureLoaded(combat.RunState);
+                if (Current == null) return;
+                var state = combat.RunState;
+                var room = state.CurrentRoom;
+                var encounterId = combat.Encounter?.Id.ToString() ?? "combat";
+                var fightId = $"act{state.CurrentActIndex}/floor{state.TotalFloor}/map{state.CurrentMapCoord}/room{room?.Id?.ToString() ?? state.CurrentRoomCount.ToString(CultureInfo.InvariantCulture)}/{encounterId}";
+                var name = combat.Encounter?.Id.Entry ?? "Combat";
+                try { name = combat.Encounter?.Title.GetFormattedText() ?? name; } catch { }
+                if (Current.BeginFight(fightId, $"Floor {state.TotalFloor} · {name}"))
+                    EventPatches.ResetCombat();
+                RegisterOwnedRelics(state);
+                Status = "Tracking live fight and run totals. F8 opens the report.";
+                Save();
+            }
+        });
+
+    private static void OnCombatEnded(CombatRoom room)
+        => Guard("combat end", () =>
+        {
+            // v0.115.0 emits this after victory hooks, including post-fight healing.
+            lock (Gate) Current?.EndFight();
+            Save();
+        });
+
+    private static void AfterRunEnded()
+        => Guard("run end", () =>
+        {
+            lock (Gate) Current?.EndFight();
+            Save();
+        });
+
+    /// <summary>Write a user-readable live report, without advancing the reload checkpoint.</summary>
+    public static void Save()
+        => Guard("save live report", () =>
+        {
+            lock (Gate)
+            {
+                if (Current == null) return;
+                LedgerStore.Save(ReportPath(Current.RunId), Current);
+            }
+        });
+
+    /// <summary>Only call at a confirmed game save boundary, never from a timer or UI.</summary>
+    public static void Checkpoint()
+    {
+        LedgerSnapshot? snapshot;
+        lock (Gate) snapshot = Current?.Snapshot();
+        if (snapshot != null) PersistCheckpoint(snapshot);
+    }
+
+    private static void BeforeSaveRun(SerializableRun save, out LedgerSnapshot? __state)
+    {
+        __state = null;
+        try
+        {
+            lock (Gate)
+                if (Current != null && save.StartTime == _startTime)
+                {
+                    __state = Current.Snapshot();
+                    // The game saves victorious combats after victory effects but
+                    // before its CombatEnded event. A reward-screen reload skips
+                    // combat lifecycle events entirely, so close only this saved copy.
+                    if (save.PreFinishedRoom is { IsPreFinished: true } room &&
+                        room.RoomType is RoomType.Monster or RoomType.Elite or RoomType.Boss)
+                    {
+                        var completed = Ledger.Restore(__state);
+                        completed.EndFight();
+                        __state = completed.Snapshot();
+                    }
+                }
+        }
+        catch (Exception ex) { LogError("capture save checkpoint", ex); }
+    }
+
+    private static void AfterSaveRun(ref Task __result, LedgerSnapshot? __state)
+    {
+        if (__state == null) return;
+        if (__result.IsCompletedSuccessfully) PersistCheckpoint(__state);
+        else __result = CompleteSave(__result, __state);
+    }
+
+    private static async Task CompleteSave(Task original, LedgerSnapshot snapshot)
+    {
+        // Preserve the original failure/cancellation; no checkpoint is written unless
+        // serialization and the game's file write both completed successfully.
+        await original;
+        PersistCheckpoint(snapshot);
+    }
+
+    private static void PersistCheckpoint(LedgerSnapshot snapshot)
+        => Guard("save checkpoint", () =>
+        {
+            lock (Gate) LedgerStore.Save(CheckpointPath(snapshot.RunId), Ledger.Restore(snapshot));
+        });
+
+    private static void WriteMetadata()
+        => Guard("write metadata", () =>
+        {
+            Directory.CreateDirectory(StorageDirectory);
+            var metadata = new
+            {
+                SchemaVersion = Ledger.SchemaVersion,
+                ModVersion = typeof(Tracker).Assembly.GetName().Version?.ToString(),
+                GameAssemblyVersion = typeof(RunManager).Assembly.GetName().Version?.ToString(),
+                ReportDirectory = "reports",
+                ReloadCheckpointDirectory = "checkpoints",
+                Attribution = "Observed resolved effects; block consumption attributed in gain order. Indirect value is not inferred."
+            };
+            File.WriteAllText(Path.Combine(StorageDirectory, "metadata.json"), JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true }));
+        });
+
+    private static void Guard(string action, Action body)
+    {
+        try { body(); }
+        catch (Exception ex) { LogError(action, ex); }
+    }
+
+    private static void LogError(string action, Exception ex)
+    {
+        var message = action + ": " + ex.GetType().Name + ": " + ex.Message;
+        lock (LoggedErrors)
+        {
+            if (!LoggedErrors.Add(message)) return;
+        }
+        Status = "Relic Ledger: " + message;
+        Log(message);
+    }
+
+    public static void Log(string message)
+    {
+        try { GD.Print("[RelicLedger] " + message); }
+        catch { /* Statistics and diagnostics must not interrupt the game. */ }
+    }
+}

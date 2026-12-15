@@ -1,0 +1,12 @@
+{
+  "id": "RelicLedger",
+  "name": "Relic Ledger",
+  "author": "Local mod",
+  "description": "Per-relic fight statistics and whole-run totals. Press F8 to view damage, draw, healing, block, health saved and more.",
+  "version": "0.1.0",
+  "min_game_version": "0.115.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false
+}
