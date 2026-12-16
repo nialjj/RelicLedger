@@ -35,7 +35,7 @@ public static class LedgerOverlay
         ("Heal", "HP actually restored; overhealing is excluded.", x => x.Healing),
         ("Block", "Block actually gained from a relic. Unused block is not counted as HP saved.", x => x.BlockGained),
         ("HP saved", "Relic block actually consumed by incoming damage, attributed in the order block was gained.", x => x.HealthSaved),
-        ("Reduced", "Damage removed by observed relic damage-reduction modifiers.", x => x.DamageReduced),
+        ("Reduced", "Incoming damage removed at observed multiplier and HP-loss stages. Some of it could have been blocked.", x => x.DamageReduced),
         ("Energy", "Energy actually gained from relic effects.", x => x.Energy),
         ("Triggers", "Observed relic activations. A trigger does not always produce a measurable effect.", x => x.Activations),
         ("Powers", "Power stacks applied by relics. Later indirect value is not assumed.", x => x.PowersApplied)
@@ -217,7 +217,9 @@ public static class LedgerOverlay
             {
                 _runId = snapshot.RunId;
                 _scopeId = ""; _ownerId = "";
+                ScopeIds.Clear(); OwnerIds.Clear();
                 _scopeSignature = ""; _ownerSignature = "";
+                _search.Text = "";
                 force = true;
             }
             var scopeSignature = string.Join("|", snapshot.Fights.Select(f => f.Id + f.Label + f.Completed));
@@ -243,7 +245,7 @@ public static class LedgerOverlay
                 _ownerSignature = ownerSignature;
                 _owner.Clear(); OwnerIds.Clear();
                 _owner.AddItem("All players"); OwnerIds.Add("");
-                foreach (var owner in owners) { _owner.AddItem("Player " + owner); OwnerIds.Add(owner); }
+                foreach (var owner in owners) { _owner.AddItem($"P{OwnerIds.Count}  ·  {owner}"); OwnerIds.Add(owner); }
                 var selected = OwnerIds.IndexOf(_ownerId);
                 _owner.Select(Math.Max(selected, 0));
                 if (selected < 0) _ownerId = "";
@@ -259,7 +261,7 @@ public static class LedgerOverlay
                 .OrderByDescending(r => r.Totals.Damage + r.Totals.BonusDamage + r.Totals.HealthSaved + r.Totals.Healing)
                 .ThenBy(r => r.Source.DisplayName)
                 .ToArray();
-            var signature = _scopeId + _ownerId + _search.Text + string.Join(";", rows.Select(r => r.Source.Key + ":" + string.Join(",", Columns.Select(c => c.Value(r.Totals)))));
+            var signature = _scopeId + _ownerId + _search.Text + string.Join(";", rows.Select(r => r.Source.Key + ":" + r.Source.DisplayName + ":" + string.Join(",", Columns.Select(c => c.Value(r.Totals)))));
             if (!force && signature == _renderSignature) return;
             _renderSignature = signature;
             var vertical = _table.GetChildren(true).OfType<VScrollBar>().FirstOrDefault();
@@ -284,7 +286,8 @@ public static class LedgerOverlay
             {
                 var item = _table.CreateItem(root);
                 item.CustomMinimumHeight = 31;
-                item.SetText(0, relic.Source.DisplayName);
+                var ownerSuffix = owners.Length > 1 && _ownerId.Length == 0 ? "  ·  P" + (Array.IndexOf(owners, relic.Source.OwnerId) + 1) : "";
+                item.SetText(0, relic.Source.DisplayName + ownerSuffix);
                 item.SetTooltipText(0, relic.Source.RelicId + "\nOwner: " + relic.Source.OwnerId);
                 for (var i = 0; i < Columns.Length; i++)
                 {
@@ -306,5 +309,5 @@ public static class LedgerOverlay
         }
     }
 
-    private static string Format(decimal value) => value == 0 ? "–" : value.ToString("0.##", CultureInfo.InvariantCulture);
+    private static string Format(decimal value) => value == 0 ? "–" : value < 0.01m ? "<0.01" : value.ToString("0.##", CultureInfo.InvariantCulture);
 }

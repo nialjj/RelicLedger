@@ -135,17 +135,22 @@ public sealed class Ledger
         lock (_gate)
         {
             RegisterLocked(source);
-            if (_active is not null && !_active.Relics.ContainsKey(source.Key))
-                _active.Relics[source.Key] = new(source, new());
+            if (_active is not null)
+            {
+                if (!_active.Relics.TryGetValue(source.Key, out var row))
+                    _active.Relics[source.Key] = new(source, new());
+                else if (row.Source != source)
+                    _active.Relics[source.Key] = row with { Source = source };
+            }
         }
     }
 
     private void RegisterLocked(RelicSource source)
     {
-        if (_relics.TryGetValue(source.Key, out var row))
-            _relics[source.Key] = row with { Source = source };
-        else
+        if (!_relics.TryGetValue(source.Key, out var row))
             _relics[source.Key] = new(source, new());
+        else if (row.Source != source)
+            _relics[source.Key] = row with { Source = source };
     }
 
     public void Record(RelicSource source, Metric metric, decimal amount)
@@ -310,13 +315,17 @@ public sealed class Ledger
         }
     }
 
-    public LedgerSnapshot Snapshot()
+    public LedgerSnapshot Snapshot() => Snapshot(closeFight: false);
+
+    /// <summary>Close only the checkpoint copy when the save resumes on the reward screen.</summary>
+    internal LedgerSnapshot Snapshot(bool closeFight)
     {
         lock (_gate)
-            return new(SchemaVersion, RunId, StartedUtc, _active?.Id,
+            return new(SchemaVersion, RunId, StartedUtc, closeFight ? null : _active?.Id,
                 _relics.Values.ToArray(),
-                _fights.Select(f => new FightSnapshot(f.Id, f.Label, f.Completed, f.Relics.Values.ToArray())).ToArray(),
-                _block.Select(kv => new CreatureBlockSnapshot(kv.Key, kv.Value.ToArray())).ToArray());
+                _fights.Select(f => new FightSnapshot(f.Id, f.Label, f.Completed || closeFight, f.Relics.Values.ToArray())).ToArray(),
+                closeFight ? Array.Empty<CreatureBlockSnapshot>() :
+                    _block.Select(kv => new CreatureBlockSnapshot(kv.Key, kv.Value.ToArray())).ToArray());
     }
 
     public static Ledger Restore(LedgerSnapshot snapshot)
@@ -324,9 +333,9 @@ public sealed class Ledger
         if (snapshot is null) throw new ArgumentNullException(nameof(snapshot));
         if (snapshot.SchemaVersion != SchemaVersion)
             throw new InvalidDataException($"Unsupported Relic Ledger schema {snapshot.SchemaVersion}.");
-        var ledger = new Ledger(snapshot.RunId) { StartedUtc = snapshot.StartedUtc };
-        if (snapshot.Relics is null || snapshot.Fights is null || snapshot.Block is null)
+        if (string.IsNullOrWhiteSpace(snapshot.RunId) || snapshot.Relics is null || snapshot.Fights is null || snapshot.Block is null)
             throw new InvalidDataException("Incomplete Relic Ledger snapshot.");
+        var ledger = new Ledger(snapshot.RunId) { StartedUtc = snapshot.StartedUtc };
         foreach (var row in snapshot.Relics)
         {
             ValidateRow(row);
@@ -335,7 +344,8 @@ public sealed class Ledger
         var fightIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var saved in snapshot.Fights)
         {
-            Required(saved.Id, nameof(saved.Id));
+            if (saved is null || string.IsNullOrWhiteSpace(saved.Id) || string.IsNullOrWhiteSpace(saved.Label) || saved.Relics is null)
+                throw new InvalidDataException("Incomplete fight statistics.");
             if (!fightIds.Add(saved.Id)) throw new InvalidDataException("Duplicate fight ID.");
             var fight = new Fight(saved.Id, saved.Label) { Completed = saved.Completed };
             foreach (var row in saved.Relics)
@@ -355,11 +365,12 @@ public sealed class Ledger
             throw new InvalidDataException("Snapshot contains an inactive unfinished fight.");
         foreach (var creature in snapshot.Block)
         {
-            Required(creature.CreatureId, nameof(creature.CreatureId));
+            if (creature is null || string.IsNullOrWhiteSpace(creature.CreatureId) || creature.Lots is null)
+                throw new InvalidDataException("Incomplete block statistics.");
             var lots = new Queue<BlockLotSnapshot>();
             foreach (var lot in creature.Lots)
             {
-                Nonnegative(lot.Amount);
+                if (lot is null || lot.Amount < 0) throw new InvalidDataException("Invalid block lot.");
                 if (lot.SourceKey is not null && !ledger._relics.ContainsKey(lot.SourceKey))
                     throw new InvalidDataException("Unknown block relic source.");
                 if (lot.Amount > 0) lots.Enqueue(lot);
@@ -372,8 +383,10 @@ public sealed class Ledger
     private static void ValidateRow(RelicSnapshot row)
     {
         if (row is null || row.Totals is null) throw new InvalidDataException("Missing relic statistics.");
-        ValidateSource(row.Source);
-        foreach (Metric metric in Enum.GetValues(typeof(Metric))) Nonnegative(row.Totals.Get(metric));
+        try { ValidateSource(row.Source); }
+        catch (ArgumentException ex) { throw new InvalidDataException("Invalid relic source.", ex); }
+        foreach (Metric metric in Enum.GetValues(typeof(Metric)))
+            if (row.Totals.Get(metric) < 0) throw new InvalidDataException("Negative relic statistics.");
     }
 
     private static void ValidateSource(RelicSource source)

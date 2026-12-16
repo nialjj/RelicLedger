@@ -12,6 +12,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -31,6 +32,8 @@ public static class Tracker
     public static string Status { get; private set; } = "Relic Ledger ready. Start or continue a run.";
     private static IRunState? _state;
     private static long _startTime;
+    private static bool _replay;
+    private static CombatRoom? _activeRoom;
     private static bool _installed;
     private static string? _storageDirectory;
     private static readonly Dictionary<Player, Action<RelicModel>> RelicSubscriptions = new();
@@ -80,7 +83,7 @@ public static class Tracker
         => Guard("run initialization", () =>
         {
             var state = ManagerState(__instance);
-            if (state != null) LoadRun(state, startTime);
+            if (state != null) LoadRun(state, startTime, __instance.NetService?.Type == NetGameType.Replay);
         });
 
     private static void OnRunStarted(RunState state)
@@ -95,17 +98,17 @@ public static class Tracker
     {
         if (ReferenceEquals(state, _state) && Current != null) return;
         var start = AccessTools.Field(typeof(RunManager), "_startTime").GetValue(RunManager.Instance);
-        LoadRun(state, start is long value ? value : 0);
+        LoadRun(state, start is long value ? value : 0, RunManager.Instance.NetService?.Type == NetGameType.Replay);
     }
 
-    private static void LoadRun(IRunState state, long startTime)
+    private static void LoadRun(IRunState state, long startTime, bool replay)
     {
         if (state == null) return;
         lock (Gate)
         {
             // A new state object can represent a reload of the same run. Always restore
             // its checkpoint rather than keeping effects from the abandoned attempt.
-            if (ReferenceEquals(state, _state) && Current != null && _startTime == startTime) return;
+            if (ReferenceEquals(state, _state) && Current != null && _startTime == startTime && _replay == replay) return;
             Save();
             foreach (var subscription in RelicSubscriptions)
                 subscription.Key.RelicObtained -= subscription.Value;
@@ -113,18 +116,27 @@ public static class Tracker
 
             var identity = startTime.ToString(CultureInfo.InvariantCulture) + ":" +
                 state.Rng.Seed.ToString(CultureInfo.InvariantCulture) + ":" +
-                string.Join(",", state.Players.Select(p => p.NetId).OrderBy(x => x));
+                string.Join(",", state.Players.Select(p => p.NetId).OrderBy(x => x).Select(x => x.ToString(CultureInfo.InvariantCulture)));
+            // The replay service reuses the original seed, roster and start time.
+            if (replay) identity += ":replay";
             var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))).ToLowerInvariant()[..24];
             _state = state;
             _startTime = startTime;
+            _replay = replay;
+            _activeRoom = null;
+            EventPatches.ResetCombat();
             Ledger? restored = null;
-            try { restored = LedgerStore.Load(CheckpointPath(id)); }
-            catch (Exception ex) { LogError("load checkpoint", ex); }
-            var compatible = restored != null && restored.RunId == id;
-            Current = compatible ? restored : new Ledger(id);
-            Status = compatible
-                ? "Restored statistics from the game's last successful save."
+            Status = replay ? "Replay statistics are separate from the original run."
                 : "Tracking this run. Effects before Relic Ledger was enabled are unavailable.";
+            try
+            {
+                if (!replay) restored = LedgerStore.Load(CheckpointPath(id));
+                if (restored != null && restored.RunId != id)
+                    throw new InvalidDataException("The statistics checkpoint belongs to another run.");
+            }
+            catch (Exception ex) { restored = null; LogError("load checkpoint", ex); }
+            Current = restored ?? new Ledger(id);
+            if (restored != null) Status = "Restored statistics from the game's last successful save.";
             foreach (var player in state.Players)
             {
                 Action<RelicModel> handler = relic => Guard("relic obtained", () =>
@@ -137,7 +149,7 @@ public static class Tracker
             }
             RegisterOwnedRelics(state);
             WriteMetadata();
-            Log("Tracking run " + id + (compatible ? " (checkpoint restored)." : " (new statistics)."));
+            Log("Tracking run " + id + (restored != null ? " (checkpoint restored)." : " (new statistics)."));
         }
     }
 
@@ -164,7 +176,6 @@ public static class Tracker
                 var name = relic.Id.Entry;
                 try { name = relic.Title.GetFormattedText(); } catch { }
                 var source = new RelicSource(owner.NetId.ToString(CultureInfo.InvariantCulture), relic.Id.ToString(), name);
-                Current.Register(source);
                 // This also creates a zero-value row when a relic is acquired midfight.
                 Current.RegisterForFight(source);
                 return source;
@@ -184,10 +195,12 @@ public static class Tracker
         {
             lock (Gate)
             {
+                if (!ReferenceEquals(combat.RunState, ManagerState(RunManager.Instance))) return;
                 EnsureLoaded(combat.RunState);
                 if (Current == null) return;
                 var state = combat.RunState;
                 var room = state.CurrentRoom;
+                _activeRoom = room as CombatRoom;
                 var encounterId = combat.Encounter?.Id.ToString() ?? "combat";
                 var fightId = $"act{state.CurrentActIndex}/floor{state.TotalFloor}/map{state.CurrentMapCoord}/room{room?.Id?.ToString() ?? state.CurrentRoomCount.ToString(CultureInfo.InvariantCulture)}/{encounterId}";
                 var name = combat.Encounter?.Id.Entry ?? "Combat";
@@ -204,7 +217,12 @@ public static class Tracker
         => Guard("combat end", () =>
         {
             // v0.115.0 emits this after victory hooks, including post-fight healing.
-            lock (Gate) Current?.EndFight();
+            lock (Gate)
+            {
+                if (_activeRoom != null && !ReferenceEquals(room, _activeRoom)) return;
+                _activeRoom = null;
+                Current?.EndFight();
+            }
             Save();
         });
 
@@ -226,36 +244,32 @@ public static class Tracker
             }
         });
 
-    /// <summary>Only call at a confirmed game save boundary, never from a timer or UI.</summary>
-    public static void Checkpoint()
-    {
-        LedgerSnapshot? snapshot;
-        lock (Gate) snapshot = Current?.Snapshot();
-        if (snapshot != null) PersistCheckpoint(snapshot);
-    }
-
     private static void BeforeSaveRun(SerializableRun save, out LedgerSnapshot? __state)
     {
         __state = null;
         try
         {
             lock (Gate)
-                if (Current != null && save.StartTime == _startTime)
-                {
-                    __state = Current.Snapshot();
-                    // The game saves victorious combats after victory effects but
-                    // before its CombatEnded event. A reward-screen reload skips
-                    // combat lifecycle events entirely, so close only this saved copy.
-                    if (save.PreFinishedRoom is { IsPreFinished: true } room &&
-                        room.RoomType is RoomType.Monster or RoomType.Elite or RoomType.Boss)
-                    {
-                        var completed = Ledger.Restore(__state);
-                        completed.EndFight();
-                        __state = completed.Snapshot();
-                    }
-                }
+                __state = CaptureCheckpoint(ManagerState(RunManager.Instance), save);
         }
         catch (Exception ex) { LogError("capture save checkpoint", ex); }
+    }
+
+    private static LedgerSnapshot? CaptureCheckpoint(IRunState? liveState, SerializableRun save)
+    {
+        // Continue first rewrites the save to increment NumReloads. At this point
+        // the manager has a new state but Tracker can still hold the abandoned
+        // attempt. Matching StartTime alone would commit that attempt on retry.
+        if (_replay || Current == null || liveState == null || !ReferenceEquals(liveState, _state)
+            || save.StartTime != _startTime || save.SerializableRng?.Seed != liveState.Rng.StringSeed
+            || save.Players == null || !save.Players.Select(p => p.NetId).OrderBy(x => x)
+                .SequenceEqual(liveState.Players.Select(p => p.NetId).OrderBy(x => x))) return null;
+
+        // Victory effects precede the reward-screen save, but CombatEnded follows
+        // it. A reward-screen reload skips CombatEnded, so close the saved copy.
+        bool completed = save.PreFinishedRoom is { IsPreFinished: true } room &&
+            room.RoomType is RoomType.Monster or RoomType.Elite or RoomType.Boss;
+        return Current.Snapshot(closeFight: completed);
     }
 
     private static void AfterSaveRun(ref Task __result, LedgerSnapshot? __state)
@@ -276,7 +290,7 @@ public static class Tracker
     private static void PersistCheckpoint(LedgerSnapshot snapshot)
         => Guard("save checkpoint", () =>
         {
-            lock (Gate) LedgerStore.Save(CheckpointPath(snapshot.RunId), Ledger.Restore(snapshot));
+            lock (Gate) LedgerStore.SaveSnapshot(CheckpointPath(snapshot.RunId), snapshot);
         });
 
     private static void WriteMetadata()

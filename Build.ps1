@@ -38,6 +38,7 @@ if($RunTests){
   $testResponse=Join-Path $scratch 'tests.rsp'
   $testSources=Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'Core') -Filter '*.cs' | ForEach-Object {'"'+$_.FullName+'"'}
   $testSources+='"'+(Join-Path $PSScriptRoot 'Tests\Program.cs')+'"'
+  $testSources+='"'+(Join-Path $PSScriptRoot 'Tests\AttributionCases.cs')+'"'
   @('/nologo','/target:exe','/nullable:enable','/langversion:11','/nostdlib+',('/out:"'+$testAssembly+'"'))+$references+$testSources | Set-Content -LiteralPath $testResponse -Encoding utf8
   & $dotnetExe $Compiler "@$testResponse"
   if($LASTEXITCODE -ne 0){throw 'Test compilation failed.'}
@@ -46,7 +47,8 @@ if($RunTests){
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'mod_manifest.json') -Destination $stage -Force
 foreach($file in @('README.md','Install.ps1','Install.cmd','LICENSE','UNINSTALL.txt')){if(Test-Path -LiteralPath (Join-Path $PSScriptRoot $file)){Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination $stage -Force}}
-$zip=Join-Path $PSScriptRoot 'RelicLedger-v0.1.0.zip'
+$version=(Get-Content -LiteralPath (Join-Path $stage 'mod_manifest.json') -Raw | ConvertFrom-Json).version
+$zip=Join-Path $PSScriptRoot "RelicLedger-v$version.zip"
 Compress-Archive -LiteralPath $stage -DestinationPath $zip -Force
 Write-Host "Built: $zip"
 Write-Host "Game:  $GamePath"

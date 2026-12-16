@@ -10,6 +10,9 @@ public static class LedgerStore
 
     /// <summary>Writes beside the destination and renames only after the complete JSON is flushed.</summary>
     public static void Save(string path, Ledger ledger)
+        => SaveSnapshot(path, ledger.Snapshot());
+
+    internal static void SaveSnapshot(string path, LedgerSnapshot snapshot)
     {
         var fullPath = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
@@ -18,7 +21,7 @@ public static class LedgerStore
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, ledger.Snapshot(), JsonOptions);
+                JsonSerializer.Serialize(stream, snapshot, JsonOptions);
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, fullPath, overwrite: true);
@@ -32,7 +35,7 @@ public static class LedgerStore
     public static Ledger? Load(string path)
     {
         if (!File.Exists(path)) return null;
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         var snapshot = JsonSerializer.Deserialize<LedgerSnapshot>(stream, JsonOptions)
             ?? throw new InvalidDataException("Empty Relic Ledger snapshot.");
         return Ledger.Restore(snapshot);

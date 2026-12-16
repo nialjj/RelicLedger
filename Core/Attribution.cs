@@ -20,22 +20,24 @@ public sealed class DamageAttribution
 
     public void Add(decimal amount, RelicSource? source = null)
     {
+        if (amount == 0) return;
         var before = Value;
         Value = Math.Max(0, before + amount);
         if (amount > 0 && source is not null) AddShare(source, amount);
-        else if (amount < 0 && before > 0) ScaleShares(Value / before);
+        else if (amount < 0 && before > 0) ScaleShares(before);
         BoundShares();
     }
 
     public void Multiply(decimal factor, RelicSource? source = null)
     {
+        if (factor == 1 || Value == 0) return;
         factor = Math.Max(0, factor);
         var before = Value;
         Value = before * factor;
         // An owned multiplier receives the newly added damage in game hook order.
         // Scaling prior owned shares as well would assign the same synergy twice.
-        if (factor > 1 && source is not null) AddShare(source, before * (factor - 1));
-        else ScaleShares(factor);
+        if (factor > 1 && source is not null) AddShare(source, Value - before);
+        else ScaleShares(before);
         BoundShares();
     }
 
@@ -48,12 +50,14 @@ public sealed class DamageAttribution
         finalDamage = Math.Max(0, finalDamage);
         var result = new Dictionary<RelicSource, decimal>();
         if (Value == 0 || finalDamage == 0) return result;
-        decimal remaining = finalDamage;
+        // Accumulate in output order. Repeated subtraction from the cap can
+        // round differently from adding the shares (e.g. 1:1:1:10 capped at 11).
+        decimal allocated = 0;
         foreach (var share in _shares.Values)
         {
-            var amount = Math.Min(remaining, AttributionMath.Proportion(share.Amount, Value, finalDamage));
+            var amount = Math.Min(finalDamage - allocated, AttributionMath.Proportion(share.Amount, Value, finalDamage));
             if (amount > 0) result[share.Source] = amount;
-            remaining -= amount;
+            allocated += amount;
         }
         return result;
     }
@@ -64,12 +68,12 @@ public sealed class DamageAttribution
         _shares[source.Key] = new(source, amount);
     }
 
-    private void ScaleShares(decimal factor)
+    private void ScaleShares(decimal previousValue)
     {
         foreach (var key in _shares.Keys.ToArray())
         {
             var row = _shares[key];
-            var amount = row.Amount * factor;
+            var amount = AttributionMath.Proportion(row.Amount, previousValue, Value);
             if (amount <= 0) _shares.Remove(key);
             else _shares[key] = row with { Amount = amount };
         }
@@ -77,6 +81,7 @@ public sealed class DamageAttribution
 
     private void BoundShares()
     {
+        if (_shares.Count == 0) return;
         var sum = _shares.Values.Sum(s => s.Amount);
         if (sum <= Value) return;
         decimal remaining = Value;
@@ -98,10 +103,11 @@ public sealed class DamageAttribution
 /// </summary>
 public sealed class PowerProvenance
 {
-    private sealed record Contribution(RelicSource Source, decimal Amount);
+    private sealed record Contribution(RelicSource Source, decimal Weight);
     private sealed class Power
     {
         public decimal Amount;
+        public decimal TotalWeight;
         public readonly Dictionary<string, Contribution> Sources = new(StringComparer.Ordinal);
     }
 
@@ -123,45 +129,44 @@ public sealed class PowerProvenance
         actualAmount = Math.Max(0, actualAmount);
         if (actualAmount == 0) { _powers.Remove(powerKey); return; }
         if (!_powers.TryGetValue(powerKey, out var power)) _powers[powerKey] = power = new();
-        if (actualAmount > power.Amount && source is not null)
+        // Removing stacks preserves source ratios. Keep the original denominator
+        // through successive decreases so repeating fractions don't accumulate.
+        if (actualAmount <= power.Amount)
+        {
+            power.Amount = actualAmount;
+            return;
+        }
+        // A new contribution needs the remaining weights in current stack units.
+        if (power.TotalWeight != power.Amount)
+        {
+            var remaining = Shares(powerKey);
+            power.Sources.Clear();
+            foreach (var (owner, count) in remaining) power.Sources[owner.Key] = new(owner, count);
+        }
+        if (source is not null)
         {
             var increase = actualAmount - power.Amount;
-            if (power.Sources.TryGetValue(source.Key, out var prior)) increase += prior.Amount;
+            if (power.Sources.TryGetValue(source.Key, out var prior)) increase += prior.Weight;
             power.Sources[source.Key] = new(source, increase);
         }
-        else if (actualAmount < power.Amount)
-        {
-            var ratio = actualAmount / power.Amount;
-            decimal remaining = actualAmount;
-            foreach (var key in power.Sources.Keys.ToArray())
-            {
-                var row = power.Sources[key];
-                var amount = Math.Min(remaining, row.Amount * ratio);
-                remaining -= amount;
-                if (amount <= 0) power.Sources.Remove(key);
-                else power.Sources[key] = row with { Amount = amount };
-            }
-        }
-        power.Amount = actualAmount;
+        power.TotalWeight = power.Amount = actualAmount;
     }
 
     /// <summary>Attributed stack counts, excluding unknown stacks.</summary>
     public IReadOnlyDictionary<RelicSource, decimal> Shares(string powerKey) =>
-        _powers.TryGetValue(powerKey, out var power)
-            ? power.Sources.Values.ToDictionary(s => s.Source, s => s.Amount)
-            : new Dictionary<RelicSource, decimal>();
+        Attribute(powerKey, Amount(powerKey));
 
     /// <summary>Allocate a measured benefit pro rata across attributed and unknown stacks.</summary>
     public IReadOnlyDictionary<RelicSource, decimal> Attribute(string powerKey, decimal benefit)
     {
         var result = new Dictionary<RelicSource, decimal>();
         if (benefit <= 0 || !_powers.TryGetValue(powerKey, out var power) || power.Amount <= 0) return result;
-        decimal remaining = benefit;
+        decimal allocated = 0;
         foreach (var row in power.Sources.Values)
         {
-            var value = Math.Min(remaining, AttributionMath.Proportion(row.Amount, power.Amount, benefit));
+            var value = Math.Min(benefit - allocated, AttributionMath.Proportion(row.Weight, power.TotalWeight, benefit));
             if (value > 0) result[row.Source] = value;
-            remaining -= value;
+            allocated += value;
         }
         return result;
     }
@@ -174,6 +179,9 @@ internal static class AttributionMath
 {
     public static decimal Proportion(decimal part, decimal whole, decimal total)
     {
+        // Preserve exclusive ownership exactly. For example, reducing a three-stack
+        // relic power to one must not leave a tiny phantom share for other sources.
+        if (part == whole) return total;
         // Multiplication first avoids losing precision for simple fractions,
         // e.g. (6 / 18) * 18. The fallback also handles extreme decimal values.
         try { return part * total / whole; }

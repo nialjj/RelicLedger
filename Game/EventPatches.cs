@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.ValueProps;
 using RelicLedger.Core;
 
@@ -40,7 +41,8 @@ public static class EventPatches
         public DamageAttribution Attribution;
         public Creature Target;
         public decimal Final;
-        public IReadOnlyDictionary<RelicSource, decimal> Shares = new Dictionary<RelicSource, decimal>();
+        public readonly Dictionary<RelicSource,decimal> IncomingReductions = new();
+        public (RelicSource source, decimal delta)? NestedMultiplier;
         public Calculation(Creature target, decimal amount) { Target=target; Attribution=DamageAttribution.Create(amount); }
     }
     private sealed class BlockRun { public Creature Target; public Calculation? Calculation; public BlockRun(Creature c) { Target=c; } }
@@ -50,12 +52,17 @@ public static class EventPatches
         public readonly Dictionary<RelicSource, decimal> Extras = new();
         public DrawPlan(decimal count) { Base=count; }
     }
-    private sealed class ReductionFrame { public readonly Dictionary<RelicSource,decimal> Values=new(); }
+    private sealed class ReductionFrame
+    {
+        public readonly Dictionary<RelicSource,decimal> Values=new();
+        public readonly List<(Creature target, RelicSource source, decimal amount)> LateBonuses=new();
+    }
 
     public static void ResetCombat()
     {
         lock (Tracker.Gate) { Powers.Clear(); DrawPlans.Clear(); }
         Damage.Value=null; MathFrame.Value=null; Block.Value=null; Draw.Value=null;
+        AllowDamage.Value=false; Reductions.Value=null;
     }
 
     public static void Install(Harmony harmony)
@@ -72,6 +79,8 @@ public static class EventPatches
         Patch(harmony,AccessTools.Method(typeof(Hook),"ModifyBlock"),nameof(BlockMathPrefix),nameof(BlockMathPostfix),nameof(MathFinalizer),nameof(ObserveModifiers));
         Patch(harmony,AccessTools.Method(typeof(Hook),"ModifyHandDraw"),nameof(DrawMathPrefix),nameof(DrawMathPostfix),nameof(DrawMathFinalizer),nameof(ObserveModifiers));
         Patch(harmony,AccessTools.Method(typeof(Hook),"ModifyHpLost"),transpiler:nameof(ObserveModifiers));
+        Patch(harmony,AccessTools.Method(typeof(PaperPhrog),"ModifyVulnerableMultiplier"),postfix:nameof(NestedMultiplierPostfix));
+        Patch(harmony,AccessTools.Method(typeof(PaperKrane),"ModifyWeakMultiplier"),postfix:nameof(NestedMultiplierPostfix));
         Patch(harmony,AccessTools.Method(typeof(CardPileCmd),"DrawInternal"),nameof(DrawPrefix),nameof(DrawPostfix));
     }
 
@@ -92,7 +101,7 @@ public static class EventPatches
     private static void MathPostfix(decimal __result)
     {
         if(MathFrame.Value is not {} calc || Damage.Value is not {} run) return;
-        calc.Final=Math.Max(0,__result); calc.Shares=calc.Attribution.Finish(calc.Final);
+        calc.Final=Math.Max(0,__result);
         if(!run.Pending.TryGetValue(calc.Target,out var queue))run.Pending[calc.Target]=queue=new();
         queue.Enqueue(calc);
     }
@@ -102,20 +111,30 @@ public static class EventPatches
         try
         {
             var result=results.original;
+            // Two redirected parts of a hit can land on one creature.
+            var remaining=new[]{result,results.preBlockRedirect,results.unblockedRedirect,results.blockRedirect}
+                .Where(r=>r!=null && r.Receiver.IsEnemy).Distinct()
+                .GroupBy(r=>r!.Receiver).ToDictionary(g=>g.Key,g=>(decimal)Math.Min(g.Sum(r=>r!.UnblockedDamage),g.Key.CurrentHp));
             if(ResolvedReductions.TryGetValue(result,out var reduced))
             {
                 ResolvedReductions.Remove(result);
                 foreach(var pair in reduced.Values)Tracker.Record(pair.Key,Metric.DamageReduced,pair.Value);
+                foreach(var bonus in reduced.LateBonuses)
+                {
+                    var available=remaining.GetValueOrDefault(bonus.target);
+                    var credited=Math.Min(available,bonus.amount);
+                    Tracker.Record(bonus.source,Metric.BonusDamage,credited);
+                    remaining[bonus.target]=available-credited;
+                }
             }
             var target=result.OriginalTarget ?? result.Receiver;
             if(Damage.Value is not {} run || !run.Pending.TryGetValue(target,out var queue) || queue.Count==0)return;
             var calc=queue.Dequeue();
-            // Only HP actually removed, with enemy overkill excluded. Blocked damage stays separate.
-            var actual=new[]{results.original,results.preBlockRedirect,results.unblockedRedirect,results.blockRedirect}
-                .Where(r=>r!=null && r.Receiver.IsEnemy).Distinct()
-                .GroupBy(r=>r!.Receiver).Sum(g=>(decimal)Math.Min(g.Sum(r=>r!.UnblockedDamage),g.Key.CurrentHp));
-            var fraction=calc.Final>0?Math.Min(1,actual/calc.Final):0;
-            foreach(var pair in calc.Shares)Tracker.Record(pair.Key,Metric.BonusDamage,pair.Value*fraction);
+            foreach(var pair in calc.IncomingReductions)Tracker.Record(pair.Key,Metric.DamageReduced,pair.Value);
+            // A post-block increase (e.g. The Boot) must not inflate earlier shares.
+            var actual=remaining.Values.Sum();
+            foreach(var pair in calc.Attribution.Finish(Math.Min(calc.Final,actual)))
+                Tracker.Record(pair.Key,Metric.BonusDamage,pair.Value);
         }
         catch(Exception ex){Tracker.Log("Damage attribution: "+ex.Message);}
     }
@@ -136,24 +155,24 @@ public static class EventPatches
     private static void BlockMathPostfix(decimal __result)
     {
         if(MathFrame.Value is not {} calc || Block.Value is not {} run)return;
-        calc.Final=Math.Max(0,__result); calc.Shares=calc.Attribution.Finish(calc.Final);run.Calculation=calc;
+        calc.Final=Math.Max(0,__result);run.Calculation=calc;
     }
     public static void RecordBlockGain(Creature creature,decimal amount,RelicSource? directSource)
     {
         if(Tracker.Current is not {} ledger || amount<=0)return;
         var key=ObservedEffects.CreatureKey(creature);
-        decimal assigned=0;
         if(Block.Value is { Calculation: {} calc } run && ReferenceEquals(run.Target,creature))
         {
-            var factor=calc.Final>0?Math.Min(1,amount/calc.Final):0;
-            foreach(var p in calc.Shares)
-            {
-                var share=Math.Min(amount-assigned,p.Value*factor);
-                if(share>0){ledger.GainBlock(key,share,p.Key);assigned+=share;}
-            }
             run.Calculation=null;
+            var shares=calc.Attribution.Finish(Math.Min(calc.Final,amount));
+            var bonus=shares.Values.Sum();
+            // Queue the base grant before extra Dexterity block. Small hits
+            // fully absorbed by the base must not spend the modifier first.
+            if(amount>bonus)ledger.GainBlock(key,amount-bonus,directSource);
+            foreach(var p in shares)ledger.GainBlock(key,p.Value,p.Key);
+            return;
         }
-        if(amount>assigned)ledger.GainBlock(key,amount-assigned,directSource);
+        ledger.GainBlock(key,amount,directSource);
     }
 
     public static void ObservePower(PowerModel power,int oldAmount,int newAmount,RelicSource? source)
@@ -178,7 +197,7 @@ public static class EventPatches
     }
     private static void AttributeAdd(AbstractModel model,decimal amount)
     {
-        if(MathFrame.Value is not {} calc)return;
+        if(amount==0 || MathFrame.Value is not {} calc)return;
         if(model is RelicModel relic){calc.Attribution.Add(amount,Tracker.Source(relic));return;}
         if(model is PowerModel power && amount>0)
         {
@@ -219,13 +238,51 @@ public static class EventPatches
     private static decimal ObserveModifyDamageAdditive(AbstractModel m,Creature t,decimal a,ValueProp p,Creature d,CardModel c,CardPlay play)
     {var value=m.ModifyDamageAdditive(t,a,p,d,c,play);SyncMath(a);AttributeAdd(m,value);return value;}
     private static decimal ObserveModifyDamageMultiplicative(AbstractModel m,Creature t,decimal a,ValueProp p,Creature d,CardModel c,CardPlay play)
-    {var value=m.ModifyDamageMultiplicative(t,a,p,d,c,play);SyncMath(a);MathFrame.Value?.Attribution.Multiply(value,ModelSource(m));return value;}
+    {
+        if(MathFrame.Value is {} calc)calc.NestedMultiplier=null;
+        var value=m.ModifyDamageMultiplicative(t,a,p,d,c,play);
+        ObserveMultiplier(m,a,value);
+        return value;
+    }
     private static decimal ObserveModifyDamageMultiplicativeLate(AbstractModel m,Creature t,decimal a,ValueProp p,Creature d,CardModel c,CardPlay play)
-    {var value=m.ModifyDamageMultiplicativeLate(t,a,p,d,c,play);SyncMath(a);MathFrame.Value?.Attribution.Multiply(value,ModelSource(m));return value;}
+    {var value=m.ModifyDamageMultiplicativeLate(t,a,p,d,c,play);ObserveMultiplier(m,a,value);return value;}
+    // Weak and Vulnerable call these relics directly inside the power callback.
+    // Keep only the change in the multiplier, never the power's entire effect.
+    private static void NestedMultiplierPostfix(RelicModel __instance,decimal __1,decimal __result)
+    {
+        if(__1!=__result && MathFrame.Value is {} calc && AllowDamage.Value && Tracker.Source(__instance) is {} source)
+            calc.NestedMultiplier=(source,__result-__1);
+    }
+    private static void ObserveMultiplier(AbstractModel model,decimal before,decimal factor)
+    {
+        if(MathFrame.Value is not {} calc)return;
+        SyncMath(before);
+        var nested=calc.NestedMultiplier;
+        calc.NestedMultiplier=null;
+        var baseFactor=factor-(nested?.delta??0);
+        if(baseFactor!=1)
+        {
+            var source=ModelSource(model);
+            calc.Attribution.Multiply(baseFactor,source);
+            ObserveIncoming(calc,source,before,before*baseFactor);
+        }
+        if(nested is {} change)
+        {
+            calc.Attribution.Add(before*change.delta,change.source);
+            ObserveIncoming(calc,change.source,before*baseFactor,before*factor);
+        }
+    }
+    private static void ObserveIncoming(Calculation calc,RelicSource? source,decimal before,decimal after)
+    {
+        if(source==null || calc.Target.IsEnemy || after>=before)return;
+        // This measures a modifier stage, independently of block consumption.
+        var reduction=decimal.Truncate(Math.Max(0,before))-decimal.Truncate(Math.Max(0,after));
+        if(reduction>0)calc.IncomingReductions[source]=calc.IncomingReductions.GetValueOrDefault(source)+reduction;
+    }
     private static decimal ObserveModifyBlockAdditive(AbstractModel m,Creature t,decimal a,ValueProp p,CardModel c,CardPlay play)
     {var value=m.ModifyBlockAdditive(t,a,p,c,play);SyncMath(a);AttributeAdd(m,value);return value;}
     private static decimal ObserveModifyBlockMultiplicative(AbstractModel m,Creature t,decimal a,ValueProp p,CardModel c,CardPlay play)
-    {var value=m.ModifyBlockMultiplicative(t,a,p,c,play);SyncMath(a);MathFrame.Value?.Attribution.Multiply(value,ModelSource(m));return value;}
+    {var value=m.ModifyBlockMultiplicative(t,a,p,c,play);SyncMath(a);if(value!=1)MathFrame.Value?.Attribution.Multiply(value,value>1?ModelSource(m):null);return value;}
 
     private static void DrawMathPrefix(Player player,decimal originalCardCount,out DrawPlan? __state)
     {__state=Draw.Value;Draw.Value=new(originalCardCount);}
@@ -237,17 +294,35 @@ public static class EventPatches
     {var value=m.ModifyHandDrawLate(p,a);AddDraw(m,value-a);return value;}
     private static void AddDraw(AbstractModel m,decimal extra)
     {
-        if(Draw.Value is not {} plan)return;
-        if(extra<0){plan.Base=Math.Max(0,plan.Base+extra);return;}
-        if(extra==0 || ModelSource(m) is not {} source)return;
-        plan.Extras[source]=plan.Extras.GetValueOrDefault(source)+extra;
+        if(extra==0 || Draw.Value is not {} plan)return;
+        if(extra>0 && ModelSource(m) is {} source)
+            plan.Extras[source]=plan.Extras.GetValueOrDefault(source)+extra;
+        else
+            // Unowned bonuses also fill hand slots. Only the remaining draws
+            // above this baseline can have come from observed relics.
+            plan.Base+=extra;
     }
-    private sealed record DrawState(RelicSource? Source,DrawPlan? Plan,string? Fight);
+    private sealed record DrawState(RelicSource? Source,DrawPlan? Plan,Ledger? Ledger,string? Fight);
     private static void DrawPrefix(Player player,bool fromHandDraw,out DrawState __state)
     {
         DrawPlan? plan=null;
-        if(fromHandDraw)lock(Tracker.Gate){DrawPlans.Remove(player,out plan);}
-        __state=new(EffectScopes.Current,plan,Tracker.Current?.ActiveFightId);
+        lock(Tracker.Gate)
+        {
+            if(fromHandDraw)DrawPlans.Remove(player,out plan);
+            if(plan is { Extras.Count: > 0 } && player.PlayerCombatState is { TurnNumber: 1 } pcs)
+            {
+                // SetupPlayerTurn raises the requested count for eligible Innates
+                // after ModifyHandDraw has returned.
+                try
+                {
+                    var innate=pcs.DrawPile.Cards.Count(c=>c.Keywords.Contains(CardKeyword.Innate)
+                        && c.Enchantment?.ShouldStartAtBottomOfDrawPile!=true);
+                    plan.Base=Math.Max(plan.Base,innate);
+                }
+                catch(Exception ex){plan=null;Tracker.Log("Opening hand attribution: "+ex.Message);}
+            }
+            __state=new(EffectScopes.Current,plan,Tracker.Current,Tracker.Current?.ActiveFightId);
+        }
     }
     private static void DrawPostfix(ref Task<IEnumerable<CardModel>> __result,DrawState __state)
     {__result=CountDraw(__result,__state);}
@@ -256,14 +331,25 @@ public static class EventPatches
         var cards=await original;
         try
         {
-            if(Tracker.Current?.ActiveFightId!=state.Fight)return cards;
-            var count=cards.Count();
-            if(state.Source!=null)Tracker.Record(state.Source,Metric.CardsDrawn,count);
-            else if(state.Plan is {} plan)
+            lock(Tracker.Gate)
             {
-                var extra=Math.Max(0,count-decimal.Ceiling(Math.Max(0,plan.Base)));
-                var requested=plan.Extras.Values.Sum();
-                foreach(var pair in plan.Extras)if(requested>0)Tracker.Record(pair.Key,Metric.CardsDrawn,Math.Min(extra,requested)*pair.Value/requested);
+                if(state.Ledger==null || !ReferenceEquals(state.Ledger,Tracker.Current)
+                    || state.Ledger.ActiveFightId!=state.Fight)return cards;
+                var count=cards.Count();
+                if(state.Source!=null)Tracker.Record(state.Source,Metric.CardsDrawn,count);
+                else if(state.Plan is {} plan)
+                {
+                    var extra=Math.Max(0,count-decimal.Ceiling(Math.Max(0,plan.Base)));
+                    var requested=plan.Extras.Values.Sum();
+                    var available=Math.Min(extra,requested);
+                    var remaining=available;
+                    foreach(var pair in plan.Extras)
+                    {
+                        var amount=Math.Min(remaining,available*pair.Value/requested);
+                        Tracker.Record(pair.Key,Metric.CardsDrawn,amount);
+                        remaining-=amount;
+                    }
+                }
             }
         }
         catch(Exception ex){Tracker.Log("Draw attribution: "+ex.Message);}
@@ -274,10 +360,14 @@ public static class EventPatches
     {
         // The game calculates HP-loss results twice. Only the result object eventually
         // applied to the creature is committed, so previews and stale calculations add nothing.
-        if(Reductions.Value is {} frame && !target.IsEnemy && before>after && ModelSource(m) is {} source)
+        if(Reductions.Value is not {} frame || before==after || ModelSource(m) is not {} source)return after;
+        var oldHpLoss=decimal.Truncate(Math.Clamp(before,0,target.CurrentHp));
+        var newHpLoss=decimal.Truncate(Math.Clamp(after,0,target.CurrentHp));
+        if(target.IsEnemy && newHpLoss>oldHpLoss)
+            frame.LateBonuses.Add((target,source,newHpLoss-oldHpLoss));
+        else if(!target.IsEnemy && oldHpLoss>newHpLoss)
         {
-            var amount=Math.Max(0,Math.Min(before,target.CurrentHp)-Math.Min(Math.Max(0,after),target.CurrentHp));
-            frame.Values[source]=frame.Values.GetValueOrDefault(source)+amount;
+            frame.Values[source]=frame.Values.GetValueOrDefault(source)+oldHpLoss-newHpLoss;
         }
         return after;
     }

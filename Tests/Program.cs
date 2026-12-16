@@ -17,9 +17,12 @@ public static class Program
         ResumeAndRunIdentity();
         Persistence();
         SnapshotIsolationAndValidation();
+        CheckpointIntegrity();
+        ReacquisitionAndRoster();
         NumericDamageAttribution();
         MergedPowerProvenance();
-        Console.WriteLine($"PASS: {_assertions} assertions across 7 relic ledger scenarios.");
+        _assertions += AttributionCases.Run();
+        Console.WriteLine($"PASS: {_assertions} assertions across 10 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -135,6 +138,73 @@ public static class Program
         Throws<ArgumentOutOfRangeException>(() => ledger.GainBlock("hero", -1, Relic), "negative block rejected");
         Throws<InvalidDataException>(() => Ledger.Restore(old with { SchemaVersion = 999 }), "future schema rejected");
         Equal(7, Row(ledger.Snapshot(), Relic).Damage, "invalid writes do not change totals");
+    }
+
+    private static void CheckpointIntegrity()
+    {
+        var ledger = new Ledger("checkpoint");
+        ledger.BeginFight("01", "Victory");
+        ledger.GainBlock("hero", 3, Relic);
+        ledger.Record(Relic, Metric.Healing, 2);
+        var rewards = ledger.Snapshot(closeFight: true);
+        var restored = Ledger.Restore(rewards);
+        Equal(true, rewards.Fights.Single().Completed, "reward checkpoint marks the fight completed");
+        Equal(null, restored.ActiveFightId, "rewards have no active fight");
+        Equal(0, restored.BlockAmount("hero"), "rewards discard unspent block");
+        Equal(2, rewards.Fights.Single().Relics.Single().Totals.Healing, "victory heal stays with the fight");
+        Equal("01", ledger.ActiveFightId, "checkpoint closure leaves live fight active");
+        Equal(3, ledger.BlockAmount("hero"), "checkpoint closure leaves live block unchanged");
+        restored.Record(Relic, Metric.Healing, 1);
+        Equal(3, Row(restored.Snapshot(), Relic).Healing, "post-reload reward heals count for run");
+        Equal(2, restored.Snapshot().Fights.Single().Relics.Single().Totals.Healing, "reward does not change fight");
+
+        var live = ledger.Snapshot();
+        var row = live.Relics.Single();
+        var fight = live.Fights.Single();
+        var block = live.Block.Single();
+        void Reject(LedgerSnapshot invalid, string reason) => Throws<InvalidDataException>(() => Ledger.Restore(invalid), reason);
+        Reject(live with { Fights = new FightSnapshot[] { null! } }, "null fight rejected");
+        Reject(live with { Fights = new[] { fight with { Relics = null! } } }, "missing relic list rejected");
+        Reject(live with { Fights = new[] { fight, fight } }, "duplicate fight rejected");
+        Reject(live with { Relics = new[] { row, row } }, "duplicate relic rejected");
+        Reject(live with { Relics = new[] { row with { Source = null! } } }, "missing owner rejected");
+        Reject(live with { Relics = new[] { row with { Totals = new() { Healing = -1 } } } }, "negative statistic rejected");
+        Reject(live with { ActiveFightId = null }, "orphaned unfinished fight rejected");
+        Reject(rewards with { ActiveFightId = "01" }, "completed active fight rejected");
+        Reject(live with { Block = new[] { block with { Lots = null! } } }, "missing block list rejected");
+        Reject(live with { Block = new[] { block with { Lots = new BlockLotSnapshot[] { null! } } } }, "missing block lot rejected");
+        Reject(live with { Block = new[] { block with { Lots = new[] { new BlockLotSnapshot(Other.Key, 10) } } } }, "unknown block source rejected");
+        Reject(live with { Block = new[] { block, block } }, "duplicate creature rejected");
+        Equal(3, ledger.ConsumeBlock("hero", 3), "failed restores do not change live state");
+    }
+
+    private static void ReacquisitionAndRoster()
+    {
+        var ledger = new Ledger("owners");
+        ledger.BeginFight("floor1", "Twin guardians");
+        ledger.Record(Relic, Metric.Damage, 4);
+        var renamed = Relic with { DisplayName = "Bronzeschuppen" };
+        ledger.RegisterForFight(renamed);
+        ledger.RegisterForFight(renamed);
+        var row = ledger.Snapshot().Fights.Single().Relics.Single();
+        Equal(renamed.DisplayName, row.Source.DisplayName, "active fight reflects current localized name");
+        Equal(4, row.Totals.Damage, "renaming does not lose earlier credit");
+        ledger.GainBlock("ally", 3, Relic);
+        ledger.GainBlock("ally", 4, Other);
+        ledger.ConsumeBlock("ally", 5);
+        ledger.BeginFight("floor2", "Twin guardians");
+        ledger.RegisterForFight(Other);
+        Equal(0, ledger.BlockAmount("ally"), "new fight clears old block even if end notification was missed");
+        Equal(false, ledger.BeginFight("floor1", "Stale event"), "late start cannot reopen completed fight");
+        Equal("floor2", ledger.ActiveFightId, "late start cannot switch fights");
+        ledger.Record(Other, Metric.Damage, 7);
+        var next = Ledger.Restore(ledger.Snapshot()).Snapshot();
+        Equal(2, next.Fights.Count, "same encounter on different floors stays separate");
+        Equal(Other.Key, next.Fights.Last().Relics.Single().Source.Key, "removed relic only appears in its actual fights");
+        Equal(3, Row(next, Relic).HealthSaved, "co-op block shares one queue per target");
+        Equal(2, Row(next, Other).HealthSaved, "second owner only earns consumed block");
+        Equal(4, Row(next, Relic).Damage, "past owner credit survives removal");
+        Equal(7, Row(next, Other).Damage, "other owner remains independent");
     }
 
     private static void NumericDamageAttribution()

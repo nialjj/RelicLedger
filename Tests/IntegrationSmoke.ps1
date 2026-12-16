@@ -25,7 +25,8 @@ $references=Get-ChildItem -LiteralPath $gameData -Filter '*.dll' | Where-Object 
 $output=Join-Path $WorkPath 'IntegrationSmoke.dll'
 $response=Join-Path $WorkPath 'compile.rsp'
 @('/nologo','/target:exe','/optimize+','/nullable:enable','/langversion:11','/nostdlib+',('/out:"'+$output+'"'))+
-    $references+('/reference:"'+$mod+'"')+('"'+(Join-Path $PSScriptRoot 'IntegrationSmoke.cs')+'"') |
+    $references+('/reference:"'+$mod+'"')+('"'+(Join-Path $PSScriptRoot 'IntegrationSmoke.cs')+'"')+
+    ('"'+(Join-Path $PSScriptRoot 'EffectCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'CheckpointCases.cs')+'"') |
     Set-Content -LiteralPath $response -Encoding utf8
 & $dotnetExe $Compiler "@$response"
 if($LASTEXITCODE -ne 0){ throw 'Integration smoke compilation failed.' }

@@ -32,6 +32,8 @@ internal static class SmokeBootstrap
 
 public sealed class SmokePower : PowerModel
 {
+    public decimal DrawBonus;
+    public override decimal ModifyHandDraw(Player player,decimal amount) => amount + DrawBonus;
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Counter;
     public override decimal ModifyDamageAdditive(Creature? target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay) => 1;
@@ -59,7 +61,7 @@ public class SmokeStateProxy : DispatchProxy
     }
 }
 
-public static class IntegrationSmoke
+public static partial class IntegrationSmoke
 {
     private static readonly Type Scopes = typeof(Tracker).Assembly.GetType("RelicLedger.Game.EffectScopes")!;
     public static AsyncLocal<RelicSource?> Active => (AsyncLocal<RelicSource?>)AccessTools.Field(Scopes, "Active").GetValue(null)!;
@@ -114,6 +116,10 @@ public static class IntegrationSmoke
             }
             finally { Observer("BlockFinalizer", null, priorBlock[1]); }
             Check(Totals(ledger, source).BlockGained - before.BlockGained == 1, "Power-derived bonus block was not attributed");
+            Call(ally, "DamageBlockInternal", 7m, (ValueProp)0, false);
+            Check(Totals(ledger, source).HealthSaved == before.HealthSaved, "Bonus block spent before base block");
+            Call(ally, "DamageBlockInternal", 1m, (ValueProp)0, false);
+            Check(Totals(ledger, source).HealthSaved == before.HealthSaved + 1, "Final bonus block never spent");
             AccessTools.PropertySetter(typeof(Creature), "Block").Invoke(ally, new object[] { 0 });
             var getResults = AccessTools.Method(typeof(CreatureCmd), "GetDamageResults");
             var lossArgs = new object?[] { run, combat, ally, 5m, (ValueProp)0, enemy, null, DamagePreviewTiming.None };
@@ -159,6 +165,7 @@ public static class IntegrationSmoke
             // process's diagnostics to the console before invoking installation.
             harmony.Patch(AccessTools.Method(typeof(Tracker), "Log"), prefix: new HarmonyMethod(typeof(IntegrationSmoke), "ConsoleLog"));
             EventPatches.Install(harmony);
+            Tracker.Install(harmony);
             var scopes = (int)AccessTools.Method(Scopes, "Install").Invoke(null, new object[] { harmony })!;
             Check(scopes > 0, "No effect scopes installed");
             for (var i = 0; i < hookCases.Length; i++)
@@ -208,6 +215,9 @@ public static class IntegrationSmoke
             Check(power.BeforeProbe(Task.CompletedTask).GetAwaiter().GetResult() == null, "Mixed power scope attributed");
             Check(Active.Value == null, "Scope was not restored");
             NumericObservers(ledger, source, enemy, ally);
+            DrawCases(ledger, source, ally.Player!);
+            ExtraDamageCases(ledger, source, enemy, ally);
+            CheckpointCases.Run();
             Console.WriteLine($"PASS: {scopes} model scopes installed; all event patches/transpilers installed; four hook results preserved; real HP/heal/block/dry-run/exception observers validated; async power/mixed-stack checks passed; numeric bonus damage, preview exclusion, bonus block and duplicate reducer regressions passed.");
         }
         finally

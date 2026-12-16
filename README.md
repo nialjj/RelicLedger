@@ -1,22 +1,18 @@
 # Relic Ledger
 
-A local Slay the Spire 2 mod built against **public beta v0.115.0** (the installed December 10, 2026 build). Press **F8**, or click **Relic stats**, to compare each relic's current fight, previous fights, and whole-run totals.
+Relic Ledger **v0.1.1** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Press **F8** or click **Relic stats** to compare each relic's current fight, previous fights and whole-run totals.
+
+[Download v0.1.1](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.1.1.zip) · [55 tested edge cases](EDGE_CASES.md) · [Validation](VALIDATION.md)
 
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.1.0.zip`.
-3. Copy the extracted `RelicLedger` folder into your game's `mods` folder. It must contain `RelicLedger.dll` and `mod_manifest.json` directly.
+2. Extract `RelicLedger-v0.1.1.zip`.
+3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
 5. Start or continue a run and press **F8**.
 
-On this computer the destination is:
-
-```text
-D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\mods\RelicLedger\
-```
-
-Alternatively, double-click `Install.cmd`. The installer discovers Steam libraries and copies only this mod's DLL and manifest. From PowerShell, run `.\Install.ps1 -GamePath "...\Slay the Spire 2"` for a custom location. No BaseLib, Godot editor, asset pack, or network connection is required to use the compiled release.
+The installer discovers Steam libraries and copies only this mod's DLL and manifest. From PowerShell, run `.\Install.ps1 -GamePath "...\Slay the Spire 2"` for a custom location. No BaseLib, Godot editor, asset pack, or network connection is required to use the compiled release.
 
 ## What it shows
 
@@ -24,11 +20,11 @@ Alternatively, double-click `Install.cmd`. The installer discovers Steam librari
 | --- | --- |
 | Damage | Enemy HP actually removed by direct relic effects; overkill and enemy block are excluded. |
 | Bonus dmg | Allocated extra HP damage from relic modifiers and relic-granted additive powers, including Strength. Damage is credited in game hook order; later owned multipliers receive their new marginal damage. Mixed additive power stacks are split proportionally. Rounding, caps and overkill scale the allocation. |
-| Draw | Cards actually returned by the game's draw command. Extra opening/turn draw is capped by how many cards were drawn beyond the surviving base draw. Multiple relic draw bonuses share any shortfall proportionally. |
+| Draw | Cards actually returned by the game's draw command. The baseline includes non-relic bonuses, draw penalties and the opening Innate minimum. Relics share any remaining extra draws in proportion to their bonuses. |
 | Heal | HP actually restored, excluding overhealing. Victory healing remains in the fight that earned it. |
 | Block | Block actually gained from direct relic effects and observed relic/power block modifiers. |
-| HP saved | Relic-attributed block consumed by damage. Block is consumed in the order it was gained; card block participates as an unattributed source. Expired or removed block earns no credit. |
-| Reduced | HP-loss reduction at observed relic modifier stages. Only the final applied damage calculation counts. This is separate from block absorbed. |
+| HP saved | Relic block consumed by damage, in gain order. Base block is spent before bonus block from the same grant. Expired or removed block earns no credit. |
+| Reduced | Incoming damage removed by observed multipliers and HP-loss modifiers. Only applied results count. This can include damage that would have been blocked. |
 | Energy | Energy actually gained directly from relic effects. |
 | Triggers | Relic flashes. A flash can occur without a measurable benefit. |
 | Powers | Positive power stacks granted by a relic. |
@@ -37,7 +33,9 @@ Every owned relic has a row, including relics with no measured effect. Choose **
 
 ## Attribution limits
 
-These are observational statistics, not a simulation of the run without a relic. HP saved uses an explicit FIFO block allocation; it is not an exact counterfactual survival calculation. Bonus damage is an ordered allocation of interacting modifiers. Columns represent different views of contribution and should not all be added into one score.
+The ledger measures observed effects. HP saved uses first-in, first-out block allocation. It cannot tell whether the player would have died without a relic. Direct damage and bonus damage can describe the same hit. Read the columns separately.
+
+The Boot gets credit for the extra HP removed after block. Paper Phrog and Paper Krane get credit for their change to Vulnerable or Weak. The ordinary power effect stays with its own source.
 
 Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned; additive Strength/Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, shop savings, RNG changes, future value of cards drawn, orb attribution, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes; other mods' custom callbacks are not automatically covered.
 
@@ -55,6 +53,8 @@ The mod writes separate files under:
 ```
 
 The actual root follows Godot's `user://` directory. Reports are saved at turn/room/fight/run boundaries and by **Save report**. Continuing a run restores its checkpoint, so retrying a fight after quitting does not keep statistics from the abandoned attempt. A saved finished-combat reward screen closes the fight in the checkpoint. The mod does not alter the game's save schema or combat results.
+
+Replays use separate statistics. In co-op, guests can see live totals, but only the host writes game saves. A guest reconnect may lose earlier statistics. Upgrading keeps compatible v0.1.0 reports and checkpoints. Earlier measurements cannot be recalculated retroactively.
 
 Uninstall by closing the game and removing `mods\RelicLedger`. Reports remain available.
 
