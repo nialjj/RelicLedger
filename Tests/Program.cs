@@ -14,6 +14,7 @@ public static class Program
         _assertions = 0;
         OutsideCombatAndFightTotals();
         HoverBreakdown();
+        HoverAndInspectSelection();
         BlockAttribution();
         ResumeAndRunIdentity();
         Persistence();
@@ -23,7 +24,7 @@ public static class Program
         NumericDamageAttribution();
         MergedPowerProvenance();
         _assertions += AttributionCases.Run();
-        Console.WriteLine($"PASS: {_assertions} assertions across 11 relic ledger scenarios.");
+        Console.WriteLine($"PASS: {_assertions} assertions across 12 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -105,6 +106,33 @@ public static class Program
         Equal("<0.01", RelicBreakdown.Format(0.001m), "small contributions cannot round to zero");
         Equal("0.01", RelicBreakdown.Format(0.01m), "smallest ordinary fraction");
         Equal("1.25", RelicBreakdown.Format(1.249m), "fraction rounded to two decimal places");
+    }
+
+    private static void HoverAndInspectSelection()
+    {
+        var effects = new MetricTotals { Activations = 2, PowersApplied = 3 };
+        RelicBreakdown Read(MetricTotals totals) => new(totals, new MetricTotals(), true);
+        var scales = Read(effects with { Damage = 9 });
+        Equal(Metric.Damage, scales.Highlights("BRONZE_SCALES").Single().Metric, "damage alone on hover");
+        Equal(true, scales.Details("BRONZE_SCALES").Select(x => x.Metric).SequenceEqual(
+            new[] { Metric.Damage, Metric.PowersApplied, Metric.Activations }), "inspect includes powers and triggers");
+        Equal(Metric.BonusDamage, Read(effects).Highlights("VAJRA").Single().Metric, "pending bonus damage takes priority");
+        var anchor = Read(new MetricTotals { BlockGained = 10, Activations = 1 });
+        Equal(true, anchor.Highlights("ANCHOR").Select(x => x.Metric).SequenceEqual(
+            new[] { Metric.HealthSaved, Metric.BlockGained }), "hover distinguishes unused and consumed block");
+        Equal(3, anchor.Details("ANCHOR").Count(), "inspect includes trigger alongside both block stats");
+        Equal(Metric.PowersApplied, Read(effects).Highlights("UNKNOWN").Single().Metric, "power fallback");
+        Equal(Metric.Activations, Read(new MetricTotals { Activations = 1 }).Highlights("UNKNOWN").Single().Metric,
+            "trigger fallback");
+        Equal(0, Read(new MetricTotals()).Details("UNKNOWN").Count(), "no invented details for unknown effects");
+        var mixed = Read(effects with
+        {
+            Damage = 1, BonusDamage = 2, BlockGained = 3, HealthSaved = 2, DamageReduced = 1,
+            CardsDrawn = 3, Healing = 2, Energy = 1
+        });
+        Equal(2, mixed.Highlights("MIXED").Count(), "hover never exceeds two rows");
+        Equal(true, mixed.Details("MIXED").Select(x => x.Metric).OrderBy(m => m).SequenceEqual(Enum.GetValues<Metric>()),
+            "inspect includes every measured effect exactly once");
     }
 
     private static void BlockAttribution()

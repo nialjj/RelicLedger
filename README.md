@@ -1,22 +1,24 @@
 # Relic Ledger
 
-Relic Ledger **v0.2.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover over a relic in your inventory to compare this fight with the whole run. Press **F8** or click **Relic stats** to see every fight and all tracked effects.
+Relic Ledger **v0.3.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click a relic for its complete breakdown, or press **F8** for the full run and individual fights.
 
-[Download v0.2.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.2.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+[Download v0.3.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.3.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
 
-### Hover stats
+## Reading relic stats
 
-The original description and keyword explanations stay visible. Up to three rows update while the tooltip is open. For example, if Anchor grants 10 block and an enemy hits for 7, the tooltip shows **7 HP saved** and **10 block gained**. Bronze Scales shows damage and Bag of Preparation shows cards drawn.
+**Hover over an owned relic** for one or two live stats below the original description. Anchor shows HP saved and block gained. Vajra shows bonus damage, Bronze Scales shows damage, and Bag of Preparation shows cards drawn. A trigger or power count appears on hover only if there is no more useful outcome to show.
 
-Between encounters, **Last fight** shows the most recent fight alongside **Run**. Relics acquired afterward have no column for that fight. **No tracked effects yet** means the ledger has no measurements to show for that relic. The tooltip and F8 use the same per-player records. Version 0.2.0 keeps the previous save format.
+**Click the relic** to open the game's inspection menu. The panel on the left lists all the effects recorded for that relic, including triggers and applied power stacks where available. Use the arrows to switch relics. The original description and keyword tips stay visible.
+
+**Fight** and **Run** compare the current encounter with the whole run. Between encounters the first column changes to **Last fight**. Relics acquired afterward have no column for that fight. **No tracked effects yet** means the ledger has no measurements for that relic. All views use the same per-player records and retain the previous save format.
 
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.2.0.zip`.
+2. Extract `RelicLedger-v0.3.0.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
-5. Start or continue a run. Hover over any owned relic or press **F8**.
+5. Start or continue a run. Hover over an owned relic, click it, or press **F8**.
 
 The installer discovers Steam libraries and copies only this mod's DLL and manifest. From PowerShell, run `.\Install.ps1 -GamePath "...\Slay the Spire 2"` for a custom location. No BaseLib, Godot editor, asset pack, or network connection is required to use the compiled release.
 

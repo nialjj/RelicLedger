@@ -171,6 +171,10 @@ public static partial class IntegrationSmoke
                     method.DeclaringType == typeof(MegaCrit.Sts2.Core.Nodes.HoverTips.NHoverTipSet)
                     && method.Name == "Init"),
                 "Missing inventory tooltip patch");
+            Check(harmony.GetPatchedMethods().Any(method =>
+                    method.DeclaringType == typeof(MegaCrit.Sts2.Core.Nodes.Screens.InspectScreens.NInspectRelicScreen)
+                    && method.Name == "UpdateRelicDisplay"),
+                "Missing relic inspection patch");
             var scopes = (int)AccessTools.Method(Scopes, "Install").Invoke(null, new object[] { harmony })!;
             Check(scopes > 0, "No effect scopes installed");
             for (var i = 0; i < hookCases.Length; i++)

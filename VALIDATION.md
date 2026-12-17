@@ -6,6 +6,12 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 On December 17, 2026, an offline test profile ran the actual Windows game with a 1280×720 viewport. The test loaded a copy of the installed v0.1.1 DLL and then the v0.1.2 release candidate. A separate test mod drove the game commands, read game state directly and captured the F8 table. The test mod is excluded from the release.
 
+### Hover and inspection menu in v0.3.0
+
+The beta client passed 13 hover checks and 9 inspection checks across eight relics. The test clicked inventory icons, used both arrows, closed the menu, and reopened it during and after combat. Anchor showed only HP saved and block gained on hover. Clicking revealed triggers as well. The right arrow switched to Vajra with 2 bonus damage this fight, 3 for the run, and separate power and trigger rows. The left arrow returned to Anchor without leaving a duplicate panel.
+
+Burning Blood showed the capped heal under **Last fight** after victory. A newly obtained Happy Flower showed only run values. Membership Card showed the empty state. The test confirmed that each details panel stayed within the viewport and clear of the left arrow, then disappeared after closing. All 180 per-relic values in F8 matched the expected results for the two fights and whole run below. The tested DLL and manifest matched the release ZIP and Steam installation by SHA-256.
+
 ### Inventory tooltips in v0.2.0
 
 The same isolated client ran two controlled fights with v0.2.0. Mouse motion over the inventory opened the native tooltips. All 13 checks of the rendered labels passed across eight relics. All 180 values in the F8 rows for six combat relics matched expectations across the two fights and whole run. Here are the main effects.
@@ -51,7 +57,7 @@ These were controlled single-player tests. A full campaign, co-op, additional re
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **157 assertions across 11 scenarios**, including owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **167 assertions across 12 scenarios**, including the two-row hover limit, all ten metrics in the details view, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.
 - Real managed creature damage, healing and block methods retained their results. Dry-run mutations, overkill, overhealing and original exceptions behaved correctly.

@@ -8,9 +8,26 @@ public readonly record struct RelicBreakdown(MetricTotals Run, MetricTotals? Fig
 {
     public string? FightHeader => Fight == null ? null : Live ? "Fight" : "Last fight";
 
+    // Details lists measured outcomes first. Power stacks and triggers are
+    // useful on hover only when there is no outcome to display yet.
+    public IEnumerable<(Metric Metric, string Label)> Highlights(string entry)
+    {
+        var shown = 0;
+        foreach (var row in Details(entry))
+        {
+            if (row.Metric is Metric.PowersApplied or Metric.Activations)
+            {
+                if (shown == 0) yield return row;
+                yield break;
+            }
+            yield return row;
+            if (++shown == 2) yield break;
+        }
+    }
+
     // Keep useful zeroes visible. An Anchor with unused block has saved zero HP.
     // Select on run totals so effects from previous fights remain visible in a new one.
-    public IEnumerable<(Metric Metric, string Label)> Highlights(string entry)
+    public IEnumerable<(Metric Metric, string Label)> Details(string entry)
     {
         var block = Run.BlockGained > 0 || entry is "ANCHOR" or "ORICHALCUM" or "HORN_CLEAT" or "CAPTAINS_WHEEL";
         if (Run.Damage > 0 || entry == "BRONZE_SCALES") yield return (Metric.Damage, "Damage");
