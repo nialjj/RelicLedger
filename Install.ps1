@@ -17,4 +17,4 @@ $target=Join-Path $GamePath 'mods\RelicLedger'
 New-Item -ItemType Directory -Path $target -Force | Out-Null
 foreach($file in @('RelicLedger.dll','mod_manifest.json')){Copy-Item -LiteralPath (Join-Path $source $file) -Destination $target -Force}
 Write-Host "Installed Relic Ledger in $target"
-Write-Host 'Launch the game, enable Relic Ledger in Modding, restart if prompted, then press F8.'
+Write-Host 'Enable Relic Ledger in Modding and restart if prompted. In a run, hover over a relic or press F8.'

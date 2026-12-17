@@ -16,7 +16,8 @@ public enum Metric
 public sealed record RelicSource(string OwnerId, string RelicId, string DisplayName)
 {
     [JsonIgnore]
-    public string Key => OwnerId + "\u001f" + RelicId;
+    public string Key => KeyFor(OwnerId, RelicId);
+    internal static string KeyFor(string ownerId, string relicId) => ownerId + "\u001f" + relicId;
 }
 
 public sealed record MetricTotals
@@ -92,6 +93,21 @@ public sealed class Ledger
     public string RunId { get; private set; }
     public DateTimeOffset StartedUtc { get; private set; }
     public string? ActiveFightId { get { lock (_gate) return _active?.Id; } }
+
+    // Return just the two immutable rows needed by a hovered relic. Looking at an
+    // item must never register it, start a run, or copy the entire fight history.
+    public RelicBreakdown? ReadRelic(string ownerId, string relicId)
+    {
+        var key = RelicSource.KeyFor(ownerId, relicId);
+        lock (_gate)
+        {
+            if (!_relics.TryGetValue(key, out var run)) return null;
+            var fight = _active ?? _fights.LastOrDefault();
+            MetricTotals? totals = null;
+            if (fight != null && fight.Relics.TryGetValue(key, out var row)) totals = row.Totals;
+            return new RelicBreakdown(run.Totals, totals, _active != null);
+        }
+    }
 
     private sealed class Fight
     {

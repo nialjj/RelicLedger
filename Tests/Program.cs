@@ -13,6 +13,7 @@ public static class Program
     {
         _assertions = 0;
         OutsideCombatAndFightTotals();
+        HoverBreakdown();
         BlockAttribution();
         ResumeAndRunIdentity();
         Persistence();
@@ -22,7 +23,7 @@ public static class Program
         NumericDamageAttribution();
         MergedPowerProvenance();
         _assertions += AttributionCases.Run();
-        Console.WriteLine($"PASS: {_assertions} assertions across 10 relic ledger scenarios.");
+        Console.WriteLine($"PASS: {_assertions} assertions across 11 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -49,6 +50,61 @@ public static class Program
         Equal(3, snapshot.Fights[0].Relics.Single().Totals.Damage, "first fight stays separate");
         Equal(7, snapshot.Fights[1].Relics.Single(r => r.Source.Key == Relic.Key).Totals.Damage, "second fight separate");
         Equal(4, Row(snapshot, Other).Damage, "multiplayer owners separate");
+    }
+
+    private static void HoverBreakdown()
+    {
+        var ledger = new Ledger("hover");
+        RelicBreakdown Read(RelicSource source) =>
+            ledger.ReadRelic(source.OwnerId, source.RelicId) ?? throw new Exception("Missing hover row for " + source.Key);
+
+        Equal(null, ledger.ReadRelic(Relic.OwnerId, Relic.RelicId), "unknown relic has no hover data");
+        Equal(0, ledger.Snapshot().Relics.Count, "hover cannot register a relic");
+        ledger.Register(Relic);
+        var before = Read(Relic);
+        Equal(null, before.FightHeader, "no encounter column before combat");
+        Equal(Metric.Damage, before.Highlights(Relic.RelicId).First().Metric, "Bronze Scales shows damage even at zero");
+        Equal(false, before.Highlights("UNKNOWN").Any(), "no speculative stats for an unfamiliar relic");
+        Equal(0, ledger.Snapshot().Fights.Count, "hover cannot start a fight");
+
+        ledger.BeginFight("first", "First");
+        ledger.RegisterForFight(Relic);
+        var zero = Read(Relic);
+        Equal("Fight", zero.FightHeader, "active fight header");
+        Equal(new MetricTotals(), zero.Fight, "owned relic starts with zero fight totals");
+        ledger.Record(Relic, Metric.Damage, 3);
+        ledger.Record(Other, Metric.Damage, 12);
+        Equal(0, zero.Run.Damage, "old hover snapshot remains immutable");
+        Equal(3, Read(Relic).Run.Damage, "refresh reflects new damage");
+        Equal(12, Read(Other).Fight!.Damage, "same relic on another player has a separate fight total");
+        ledger.EndFight();
+        Equal("Last fight", Read(Relic).FightHeader, "completed fight header");
+        var anchor = new RelicSource(Relic.OwnerId, "ANCHOR", "Anchor");
+        ledger.Register(anchor);
+        Equal(null, Read(anchor).Fight, "new pickup was absent from the completed fight");
+        Equal(null, Read(anchor).FightHeader, "new pickup has only a run column");
+
+        ledger.BeginFight("second", "Second");
+        ledger.RegisterForFight(Relic);
+        Equal(0, Read(Relic).Fight!.Damage, "fight values reset while run totals continue");
+        Equal(null, Read(Other).Fight, "missing player cannot inherit their previous encounter");
+        Equal(1, ledger.Snapshot().Fights.Last().Relics.Count, "hover cannot add an absent player to a fight");
+        ledger.Record(Relic, Metric.Damage, 6);
+        ledger.GainBlock("hero", 10, anchor);
+        var unused = Read(anchor);
+        Equal(Metric.HealthSaved, unused.Highlights(anchor.RelicId).First().Metric, "unused block still shows HP saved");
+        Equal(0, unused.Fight!.HealthSaved, "block granted has not yet saved HP");
+        ledger.ConsumeBlock("hero", 7);
+        Equal(7, Read(anchor).Fight!.HealthSaved, "refresh shows only consumed relic block");
+        ledger.EndFight();
+        var last = Read(Relic);
+        Equal(6, last.Fight!.Damage, "last fight replaces earlier encounter");
+        Equal(9, last.Run.Damage, "run combines only the hovered owner's damage");
+        Equal(last, Read(Relic), "repeated reads leave the totals unchanged");
+        Equal("0", RelicBreakdown.Format(0), "zero displayed explicitly");
+        Equal("<0.01", RelicBreakdown.Format(0.001m), "small contributions cannot round to zero");
+        Equal("0.01", RelicBreakdown.Format(0.01m), "smallest ordinary fraction");
+        Equal("1.25", RelicBreakdown.Format(1.249m), "fraction rounded to two decimal places");
     }
 
     private static void BlockAttribution()

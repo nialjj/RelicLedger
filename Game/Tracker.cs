@@ -160,6 +160,17 @@ public static class Tracker
                 Source(relic);
     }
 
+    internal static RelicBreakdown? ReadRelic(RelicModel relic)
+    {
+        if (relic.IsCanonical || !relic.IsMutable || relic.Owner is not { } owner) return null;
+        lock (Gate)
+        {
+            if (_state == null || !ReferenceEquals(owner.RunState, _state)
+                || !owner.Relics.Any(r => ReferenceEquals(r, relic))) return null;
+            return Current?.ReadRelic(owner.NetId.ToString(CultureInfo.InvariantCulture), relic.Id.ToString());
+        }
+    }
+
     public static RelicSource? Source(RelicModel relic)
     {
         try

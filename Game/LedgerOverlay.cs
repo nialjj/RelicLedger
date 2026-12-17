@@ -311,5 +311,5 @@ public static class LedgerOverlay
         }
     }
 
-    private static string Format(decimal value) => value == 0 ? "–" : value < 0.01m ? "<0.01" : value.ToString("0.##", CultureInfo.InvariantCulture);
+    private static string Format(decimal value) => value == 0 ? "–" : RelicBreakdown.Format(value);
 }

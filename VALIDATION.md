@@ -6,9 +6,25 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 On December 17, 2026, an offline test profile ran the actual Windows game with a 1280×720 viewport. The test loaded a copy of the installed v0.1.1 DLL and then the v0.1.2 release candidate. A separate test mod drove the game commands, read game state directly and captured the F8 table. The test mod is excluded from the release.
 
+### Inventory tooltips in v0.2.0
+
+The same isolated client ran two controlled fights with v0.2.0. Mouse motion over the inventory opened the native tooltips. All 13 checks of the rendered labels passed across eight relics. All 180 values in the F8 rows for six combat relics matched expectations across the two fights and whole run. Here are the main effects.
+
+| Relic | Measurement | Fight 1 | Fight 2 | Run |
+| --- | --- | ---: | ---: | ---: |
+| Anchor | HP saved | 7 | 10 | 17 |
+| Anchor | Block gained | 10 | 10 | 20 |
+| Bronze Scales | Damage | 3 | 6 | 9 |
+| Bag of Preparation | Cards drawn | 2 | 2 | 4 |
+| Vajra | Bonus damage | 1 | 2 | 3 |
+| Lantern | Energy | 1 | 1 | 2 |
+| Burning Blood | HP healed | 0 | 5 | 5 |
+
+Anchor updated from 0 to 7 HP saved while the pointer stayed still. Bronze Scales opened fight two with 0 fight damage and 3 run damage. Burning Blood showed the capped 5 HP heal under **Last fight** after victory. A newly obtained Happy Flower showed only the run column, and Membership Card showed **No tracked effects yet**. Moving away removed the highlights. The release ZIP contains the same DLL and manifest as the tested client.
+
 ### Three fights and a retry
 
-The following results matched on both versions. Each row records the completed fight. The final row is the result of selecting **Whole run**. No between-fight effects contributed to these columns in this test.
+The following results matched on v0.1.1 and v0.1.2. Each row records the completed fight. The final row is the result of selecting **Whole run**. No between-fight effects contributed to these columns in this test.
 
 | Encounter | Direct damage | Bonus damage | Draw | Heal | Block | HP saved | Reduced | Energy | Triggers | Powers |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -35,7 +51,7 @@ These were controlled single-player tests. A full campaign, co-op, additional re
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **130 assertions across 10 scenarios**. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **157 assertions across 11 scenarios**, including owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.
 - Real managed creature damage, healing and block methods retained their results. Dry-run mutations, overkill, overhealing and original exceptions behaved correctly.

@@ -166,6 +166,11 @@ public static partial class IntegrationSmoke
             harmony.Patch(AccessTools.Method(typeof(Tracker), "Log"), prefix: new HarmonyMethod(typeof(IntegrationSmoke), "ConsoleLog"));
             EventPatches.Install(harmony);
             Tracker.Install(harmony);
+            RelicHover.Install(harmony);
+            Check(harmony.GetPatchedMethods().Any(method =>
+                    method.DeclaringType == typeof(MegaCrit.Sts2.Core.Nodes.HoverTips.NHoverTipSet)
+                    && method.Name == "Init"),
+                "Missing inventory tooltip patch");
             var scopes = (int)AccessTools.Method(Scopes, "Install").Invoke(null, new object[] { harmony })!;
             Check(scopes > 0, "No effect scopes installed");
             for (var i = 0; i < hookCases.Length; i++)
