@@ -19,6 +19,7 @@ public static class Program
         GoldDisplay();
         GoldPersistence();
         BlockAttribution();
+        MixedPlating();
         ResumeAndRunIdentity();
         Persistence();
         SnapshotIsolationAndValidation();
@@ -29,7 +30,7 @@ public static class Program
         _assertions += AttributionCases.Run();
         ReportHighlights();
         EfficiencyAndPayback();
-        Console.WriteLine($"PASS: {_assertions} assertions across 17 relic ledger scenarios.");
+        Console.WriteLine($"PASS: {_assertions} assertions across 18 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -485,6 +486,70 @@ public static class Program
         multipliedEnchantment.Add(10 - multipliedEnchantment.Value);
         multipliedEnchantment.Add(1, Relic);
         Equal(1, multipliedEnchantment.Finish(11)[Relic], "unattributed enchantment multiplier does not inflate one Dexterity block");
+    }
+
+    private static void MixedPlating()
+    {
+        // Ovicopter, floor 21: Gorget added four stacks, a card four more.
+        var ledger = new Ledger("mixed-plating");
+        var gorget = new RelicSource("1", "GORGET", "Gorget");
+        var powers = new PowerProvenance();
+        ledger.BeginFight("room", "Ovicopter");
+        powers.Add("plating", 4, gorget);
+        powers.Add("plating", 4);
+        void Grant(int amount)
+        {
+            powers.Set("plating", amount);
+            ledger.GainSharedBlock("hero", amount, powers.Shares("plating"));
+        }
+        Grant(8);
+        Equal(8, ledger.DiscardBlock("hero", 8), "unused mixed grant expires");
+        ledger.GainBlock("hero", 10);
+        Grant(7);
+        Equal(3, ledger.ConsumeBlock("hero", 16), "earlier card block is consumed before mixed Plating");
+        Equal(1, ledger.DiscardBlock("hero", 1), "unused Plating earns no credit");
+        ledger.GainBlock("hero", 5);
+        Grant(6);
+        Equal(0, ledger.ConsumeBlock("hero", 4), "first hit fully covered by card");
+        Equal(1.5m, ledger.ConsumeBlock("hero", 4), "second hit reaches three Plating");
+        var json = System.Text.Json.JsonSerializer.Serialize(ledger.Snapshot());
+        ledger = Ledger.Restore(System.Text.Json.JsonSerializer.Deserialize<LedgerSnapshot>(json)!);
+        Equal(1.5m, ledger.ConsumeBlock("hero", 4), "last three Plating survive a reload");
+        ledger.GainBlock("hero", 11);
+        Grant(5);
+        Equal(2.5m, ledger.ConsumeBlock("hero", 18), "credit is capped by the last five Plating");
+        Equal(13, Row(ledger.Snapshot(), gorget).BlockGained, "Gorget owns half the 26 block");
+        Equal(8.5m, Row(ledger.Snapshot(), gorget).HealthSaved, "Gorget owns half the 17 absorbed");
+        Equal(8.5m, ledger.Snapshot().Fights.Single().Relics.Single().Totals.HealthSaved, "Plating persists in fight totals");
+
+        // A mixed grant with a repeating ratio should remain balanced after a
+        // sequence of smaller hits, a partial discard and a later card grant.
+        powers.Clear();
+        powers.Add("plating", 1, gorget);
+        powers.Add("plating", 1, Other);
+        powers.Add("plating", 1);
+        ledger.GainSharedBlock("hero", 6, powers.Attribute("plating", 6));
+        ledger.GainBlock("hero", 2);
+        ledger.DiscardBlock("hero", 1);
+        ledger.ConsumeBlock("hero", 2);
+        ledger.ConsumeBlock("hero", 1);
+        Equal(1, Row(ledger.Snapshot(), Other).HealthSaved, "multiple relics share absorbed Plating");
+        Equal(4, ledger.BlockAmount("hero"), "later card grant remains after partial discard");
+        Equal(9.5m, Row(ledger.Snapshot(), gorget).HealthSaved, "stack thirds retain one full credit");
+        var snap = ledger.Snapshot();
+        var invalid = new BlockLotSnapshot(null, 2, new[] { new BlockShareSnapshot(gorget.Key, 3) });
+        Throws<InvalidDataException>(() => Ledger.Restore(snap with {
+            Block = new[] { new CreatureBlockSnapshot("hero", new[] { invalid }) }
+        }), "oversized shared block credit rejected");
+
+        powers.Clear();
+        powers.Add("plating", 3, gorget);
+        powers.Add("plating", 4);
+        ledger.BeginFight("repeating", "Repeating sevenths");
+        ledger.GainSharedBlock("hero", 31, powers.Attribute("plating", 31));
+        foreach (var hit in new[] { 2, 6, 2, 8, 11, 2 }) ledger.ConsumeBlock("hero", hit);
+        var consumed = ledger.Snapshot().Fights.Last().Relics.Single().Totals;
+        Equal(consumed.BlockGained, consumed.HealthSaved, "repeated hits cannot exceed the original grant by a rounding unit");
     }
 
     private static void MergedPowerProvenance()

@@ -182,6 +182,7 @@ internal static class AttributionMath
         // Preserve exclusive ownership exactly. For example, reducing a three-stack
         // relic power to one must not leave a tiny phantom share for other sources.
         if (part == whole) return total;
+        if (whole == total) return part;
         // Multiplication first avoids losing precision for simple fractions,
         // e.g. (6 / 18) * 18. The fallback also handles extreme decimal values.
         try { return part * total / whole; }

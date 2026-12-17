@@ -1,18 +1,20 @@
 # Relic Ledger
 
-Relic Ledger **v0.5.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
+Relic Ledger **v0.6.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
 
-[Download v0.5.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.5.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+[Download v0.6.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.6.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
 
 ## Post-run report
 
-When a run ends, click **Run report** or press **F8**. You can also open the report during a run. The six totals show which relic led each category. The fight highlights link to the encounter with the highest combined value in each category. Only finished encounters with a positive result qualify. Ties go to the earliest encounter.
+When a run ends, click **Run report** or press **F8**. You can also open the report during a run. Each row pairs the total with the leading relic and the fight where that effect mattered most. Select a fight name to open its breakdown. Only completed fights with a positive result qualify. Ties go to the earliest encounter.
 
 Use the run picker to revisit the 12 most recent results, including after a restart. Switch to **Relics** or **Efficiency & shop** to inspect that run or a single fight. Click a column heading to sort, then click again to reverse the order. Use the player filter to see just one player's contributions.
 
 ### Efficiency and shop payback
 
 - **Block used** divides the block actually consumed by the block granted. During combat, unused block can still absorb damage.
+- **Shared Plating** splits each grant by stack ownership. If Gorget supplied half the Plating, it earns half of the resulting block and half of the damage absorbed by that grant. This can produce fractional HP saved.
+- **Regal Pillow** counts only the extra healing from a rest. If resting normally heals 24 HP and you are missing 30, Regal Pillow gets credit for 6 HP and records 9 overheal.
 - **Healing used** divides actual healing by the amount offered before the HP cap. If Burning Blood offers 6 HP and restores 2, it shows 4 overheal and 33.3% used. The report uses totals across all offers, so small and large heals have the right weights.
 - **Price paid** is the checkout amount after any discounts. **Paid back** compares a purchased gold-producing relic's net gold with its price. **After cost** subtracts that price. A Membership Card bought for 189 gold that saves 121 has paid back 64% and still needs 68 to break even. Relics with no measured gold return mechanic show only the price.
 
@@ -29,7 +31,7 @@ Purchase prices are separate from the existing net gold metric. Multiple copies 
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.5.0.zip`.
+2. Extract `RelicLedger-v0.6.0.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
 5. Start or continue a run. Hover over an owned relic, click it, or press **F8**.
@@ -73,7 +75,7 @@ The Boot gets credit for the extra HP removed after block. Paper Phrog and Paper
 
 Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned. Additive Strength and Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, RNG changes, future value of cards drawn, orb attribution, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes. Other mods' custom callbacks are not automatically covered.
 
-Enabling the mod halfway through a run cannot reconstruct earlier effects. Old checkpoints keep their healing totals. Healing efficiency uses only the offers and corresponding restored HP measured since v0.5.0. Earlier purchases and pre-update finished runs cannot be reconstructed. The run picker lives in the mod's own panel.
+Enabling the mod halfway through a run cannot reconstruct earlier effects. Old checkpoints keep their healing totals. Healing efficiency uses only the offers and corresponding restored HP measured since v0.5.0. Earlier purchases and pre-update finished runs cannot be reconstructed. Existing archives retain their original numbers.
 
 ## Saves and reports
 

@@ -161,6 +161,20 @@ public static class EventPatches
     {
         if(Tracker.Current is not {} ledger || amount<=0)return;
         var key=ObservedEffects.CreatureKey(creature);
+        void QueueBase(decimal granted)
+        {
+            if(directSource == null && EffectScopes.CurrentPlating is {} plating && ReferenceEquals(plating.Owner,creature))
+            {
+                var powerKey=PowerKeys.GetValue(plating,_=>new()).Key;
+                var portions=Powers.Attribute(powerKey,granted);
+                if(portions.Count>0)
+                {
+                    ledger.GainSharedBlock(key,granted,portions);
+                    return;
+                }
+            }
+            ledger.GainBlock(key,granted,directSource);
+        }
         if(Block.Value is { Calculation: {} calc } run && ReferenceEquals(run.Target,creature))
         {
             run.Calculation=null;
@@ -168,11 +182,11 @@ public static class EventPatches
             var bonus=shares.Values.Sum();
             // Queue the base grant before extra Dexterity block. Small hits
             // fully absorbed by the base must not spend the modifier first.
-            if(amount>bonus)ledger.GainBlock(key,amount-bonus,directSource);
+            if(amount>bonus)QueueBase(amount-bonus);
             foreach(var p in shares)ledger.GainBlock(key,p.Value,p.Key);
             return;
         }
-        ledger.GainBlock(key,amount,directSource);
+        QueueBase(amount);
     }
 
     public static void ObservePower(PowerModel power,int oldAmount,int newAmount,RelicSource? source)

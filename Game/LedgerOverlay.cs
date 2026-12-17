@@ -58,6 +58,7 @@ public static class LedgerOverlay
     private static Label _note = null!;
     private static OptionButton _runs = null!;
     private static Button _save = null!;
+    private static HBoxContainer _filters = null!;
     private static Button _launch = null!;
     private static ScrollContainer? _recap;
     private static readonly (string Title, string Tooltip, Func<ResourceUse, decimal?> Value, bool Percent)[] Uses =
@@ -113,20 +114,11 @@ public static class LedgerOverlay
             Visible = false,
             MouseFilter = Control.MouseFilterEnum.Stop,
             AnchorLeft = 0.035f,
-            AnchorTop = 0.10f,
+            AnchorTop = 0.07f,
             AnchorRight = 0.965f,
-            AnchorBottom = 0.88f
+            AnchorBottom = 0.93f
         };
-        panel.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-        {
-            BgColor = new Color("142028"),
-            BorderColor = new Color("b29b68"),
-            BorderWidthLeft = 1, BorderWidthRight = 1, BorderWidthTop = 1, BorderWidthBottom = 1,
-            CornerRadiusTopLeft = 10, CornerRadiusTopRight = 10,
-            CornerRadiusBottomLeft = 10, CornerRadiusBottomRight = 10,
-            ContentMarginLeft = 22, ContentMarginRight = 22, ContentMarginTop = 18, ContentMarginBottom = 18,
-            ShadowColor = new Color(0, 0, 0, 0.55f), ShadowSize = 18
-        });
+        LedgerStyle.Frame(panel);
         root.AddChild(panel);
         _panel = panel;
         var layout = new VBoxContainer();
@@ -138,9 +130,7 @@ public static class LedgerOverlay
         var heading = new HBoxContainer();
         heading.AddThemeConstantOverride("separation", 10);
         layout.AddChild(heading);
-        var title = new Label { Text = "RELIC LEDGER", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        title.AddThemeFontSizeOverride("font_size", 28);
-        title.AddThemeColorOverride("font_color", new Color("e4d3a9"));
+        var title = RunReportView.Label("Relic Ledger", 35, LedgerStyle.Gold, 1, true);
         heading.AddChild(title);
         foreach (var (name, page) in new[] { ("Relics", Page.Relics), ("Efficiency & shop", Page.Efficiency), ("Run report", Page.Report) })
         {
@@ -161,10 +151,11 @@ public static class LedgerOverlay
         close.Pressed += () => panel.Hide();
         heading.AddChild(close);
 
-        var filters = new HBoxContainer();
+        layout.AddChild(LedgerStyle.Line());
+        var filters = _filters = new HBoxContainer();
         filters.AddThemeConstantOverride("separation", 12);
         layout.AddChild(filters);
-        _scope = new OptionButton { CustomMinimumSize = new Vector2(300, 38), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _scope = new OptionButton { Name = "EncounterPicker", CustomMinimumSize = new Vector2(300, 38), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _scope.TooltipText = "Choose whole-run totals or one specific fight.";
         _scope.ItemSelected += i =>
         {
@@ -180,14 +171,14 @@ public static class LedgerOverlay
             _ownerId = OwnerIds[(int)i]; Refresh(true);
         };
         filters.AddChild(_owner);
-        _search = new LineEdit { PlaceholderText = "Search relics…", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(210, 38) };
+        _search = new LineEdit { PlaceholderText = "Search relics…", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(350, 38) };
         _search.TextChanged += _ => Refresh(true);
         filters.AddChild(_search);
 
 
         _runs = new OptionButton
         {
-            Name = "RunPicker", FitToLongestItem = false, CustomMinimumSize = new Vector2(475, 38),
+            Name = "RunPicker", FitToLongestItem = false, CustomMinimumSize = new Vector2(405, 38),
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             TooltipText = "View the current run or select a recent finished run."
         };
@@ -198,9 +189,18 @@ public static class LedgerOverlay
             _runId = "";
             SelectPage(_archive == null ? Page.Relics : Page.Report);
         };
-        filters.AddChild(_runs);
+        heading.AddChild(_runs);
+        heading.MoveChild(_runs, 1);
+        _runs.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin;
+        _runs.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        foreach (var button in new[] { _runs, _scope, _owner }) LedgerStyle.ButtonStyle(button, field:true);
+        LedgerStyle.ButtonStyle(close);
+        LedgerStyle.ButtonStyle(_save);
+        LedgerStyle.ButtonStyle(launch,field:true);
+        _search.AddThemeStyleboxOverride("normal", LedgerStyle.Field(LedgerStyle.Deep, LedgerStyle.Rule,12,6));
+        _search.AddThemeFontSizeOverride("font_size",18);
         _summary = new Label { Text = "No run tracked yet." };
-        _summary.AddThemeColorOverride("font_color", new Color("8ccec0"));
+        _summary.AddThemeColorOverride("font_color", new Color(LedgerStyle.Muted));
         layout.AddChild(_summary);
         _table = new Tree
         {
@@ -215,13 +215,7 @@ public static class LedgerOverlay
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             CustomMinimumSize = new Vector2(0, 200)
         };
-        _table.AddThemeFontSizeOverride("font_size", 17);
-        _table.AddThemeColorOverride("font_color", new Color("e6ecec"));
-        _table.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-        {
-            BgColor = new Color("0e171e"),
-            ContentMarginLeft = 8, ContentMarginRight = 8, ContentMarginTop = 8, ContentMarginBottom = 8
-        });
+        LedgerStyle.Table(_table);
         _table.SetColumnTitle(0, "Relic");
         _table.SetColumnCustomMinimumWidth(0, 225);
         _table.SetColumnExpand(0, true);
@@ -233,12 +227,12 @@ public static class LedgerOverlay
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         note.AddThemeFontSizeOverride("font_size", 15);
-        note.AddThemeColorOverride("font_color", new Color("b0bec7"));
+        note.AddThemeColorOverride("font_color", new Color(LedgerStyle.Muted));
         _note = note;
         layout.AddChild(note);
         _status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _status.AddThemeFontSizeOverride("font_size", 14);
-        _status.AddThemeColorOverride("font_color", new Color("a5afb5"));
+        _status.AddThemeColorOverride("font_color", new Color(LedgerStyle.Muted));
         layout.AddChild(_status);
 
         _launch = launch;
@@ -294,8 +288,7 @@ public static class LedgerOverlay
         _launch.AddThemeColorOverride("font_color", new Color(end == null ? "e8edef" : "ffda89"));
         _launch.OffsetLeft = end == null ? -205 : -258;
         _launch.OffsetTop = end == null ? -142 : -160;
-        if (end == null) _launch.RemoveThemeStyleboxOverride("normal");
-        else _launch.AddThemeStyleboxOverride("normal", RunReportView.Surface("223c48", "ebc076", 16, 7));
+        LedgerStyle.ButtonStyle(_launch, field:true);
     }
 
     private static void Open()
@@ -331,14 +324,12 @@ public static class LedgerOverlay
         for (int i = 0; i < Tabs.Count; i++)
         {
             bool selected = i == (int)page;
-            Tabs[i].AddThemeStyleboxOverride("normal", RunReportView.Surface(
-                selected ? "284550" : "1c3039", selected ? "e2bf7b" : "36505c", 18, 7));
-            Tabs[i].AddThemeColorOverride("font_color", new Color(selected ? "ffdc95" : "cbdbdf"));
+            LedgerStyle.ButtonStyle(Tabs[i], selected);
         }
         _save.Visible = _archive == null && Tracker.Current != null;
         _note.Text = page == Page.Efficiency
             ? "Unused block includes block still available. Payback compares gold returns to the price of gold-producing relics only."
-            : "Click a heading to sort. HP saved counts block spent on hits. Net gold includes discounts and blocked income, before purchase costs.";
+            : "Select a column to sort. HP saved counts block spent on hits. Net gold excludes the price of relics.";
         Refresh(true);
     }
 
@@ -378,6 +369,7 @@ public static class LedgerOverlay
                 _owner.Visible = false;
                 _table.Clear();
                 if (_recap != null) _recap.Hide();
+                _filters.Show();
                 _summary.Visible = _table.Visible = _scope.Visible = _search.Visible = _note.Visible = _status.Visible = true;
                 _summary.Text = "Start or continue a run to track relic effects.";
                 return;
@@ -424,7 +416,11 @@ public static class LedgerOverlay
 
             bool recap = _page == Page.Report;
             _summary.Visible = _table.Visible = _scope.Visible = _search.Visible = _note.Visible = !recap;
-            _status.Visible = !recap;
+            _status.Visible = !recap && _archive == null;
+            _filters.Visible = !recap || _owner.Visible;
+            if (_archive != null)
+                _runs.Text = "History    ·    " + _archive.FinishedUtc.ToLocalTime().ToString("dd MMM yyyy, HH:mm");
+            else if (_runs.ItemCount > 0) _runs.Text = "Current run";
             if (_recap != null) _recap.Visible = recap;
             if (recap)
             {
@@ -507,12 +503,12 @@ public static class LedgerOverlay
 
         var root = table.CreateItem();
         var total = table.CreateItem(root);
-        total.CustomMinimumHeight = 34;
+        total.CustomMinimumHeight = 42;
         total.SetText(0, "TOTAL  ·  " + RunReportView.Count(rows.Length, "relic"));
         for (var i = 0; i <= count; i++)
         {
-            total.SetCustomColor(i, new Color("e4d3a9"));
-            total.SetCustomBgColor(i, new Color("263536"));
+            total.SetCustomColor(i, new Color(LedgerStyle.Gold));
+            total.SetCustomBgColor(i, new Color("39302a"));
             if (i == 0) continue;
             var value = efficiency ? Uses[i-1].Value(combined) : rows.Sum(r => Columns[i-1].Value(r.Totals));
             total.SetText(i, Cell(value, i-1, rows.Any(r => HasGold(r.Totals))));
@@ -522,7 +518,12 @@ public static class LedgerOverlay
         foreach (var relic in ordered.ThenBy(r => r.Source.DisplayName))
         {
             var item = table.CreateItem(root);
-            item.CustomMinimumHeight = 31;
+            item.CustomMinimumHeight = 44;
+            if (LedgerStyle.Icon(relic.Source.RelicId) is { } icon)
+            {
+                item.SetIcon(0, icon);
+                item.SetIconMaxWidth(0, 40);
+            }
             var ownerSuffix = owners.Length > 1 && _ownerId.Length == 0 ? "  ·  P" + (Array.IndexOf(owners, relic.Source.OwnerId) + 1) : "";
             item.SetText(0, relic.Source.DisplayName + ownerSuffix);
             item.SetTooltipText(0, relic.Source.RelicId + "\nOwner: " + relic.Source.OwnerId);
@@ -533,8 +534,8 @@ public static class LedgerOverlay
                 item.SetText(i + 1, value);
                 item.SetTextAlignment(i + 1, HorizontalAlignment.Right);
                 item.SetTooltipText(i + 1, Tip(i));
-                var color = value == "–" ? "64717d" : amount < 0 ? "ffab96"
-                    : efficiency && Uses[i].Percent ? "94e5d2" : i == count - 1 ? "ffda89" : "e6ecec";
+                var color = value == "–" ? "6a605b" : amount < 0 ? "ffab96"
+                    : efficiency && Uses[i].Percent ? "94e5d2" : i == count - 1 ? "ffda89" : LedgerStyle.Ivory;
                 item.SetCustomColor(i + 1, new Color(color));
             }
         }

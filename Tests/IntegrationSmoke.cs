@@ -134,6 +134,39 @@ public static partial class IntegrationSmoke
         }
         finally { Observer("DamageFinalizer", null, priorDamage[0]); }
     }
+    private static void MixedPlating(Ledger ledger, Creature ally)
+    {
+        var gorget = new RelicSource("0", "RELIC.GORGET", "Gorget");
+        var plating = Blank<MegaCrit.Sts2.Core.Models.Powers.PlatingPower>();
+        Set(plating, "<IsMutable>k__BackingField", true);
+        Set(plating, "_owner", ally);
+        EventPatches.ObservePower(plating, 0, 4, gorget);
+        EventPatches.ObservePower(plating, 4, 8, null);
+        EventPatches.ObservePower(plating, 8, 7, null);
+        Check(EventPatches.PowerSource(plating) == null, "Mixed Plating cannot have an exclusive source");
+        var block = AccessTools.PropertySetter(typeof(Creature), "Block");
+        Active.Value = null;
+        block.Invoke(ally, new object[] { 0 });
+        var args = new object?[] { plating, null };
+        AccessTools.Method(Scopes, "RelicPrefix").Invoke(null, args);
+        try
+        {
+            // A nested event grants its own block in the middle of a mixed
+            // callback. The Plating share belongs only to the following grant.
+            var inner = new object?[] { null };
+            AccessTools.Method(Scopes, "ClearPrefix").Invoke(null, inner);
+            try { block.Invoke(ally, new object[] { 10 }); }
+            finally { AccessTools.Method(Scopes, "Restore").Invoke(null, new[] { null, inner[0] }); }
+            block.Invoke(ally, new object[] { 17 });
+        }
+        finally { AccessTools.Method(Scopes, "Restore").Invoke(null, new[] { null, args[1] }); }
+        Call(ally, "DamageBlockInternal", 16m, (ValueProp)0, false);
+        block.Invoke(ally, new object[] { 3 });
+        Check(Totals(ledger, gorget).BlockGained == 3.5m && Totals(ledger, gorget).HealthSaved == 3m,
+            "Mixed Plating was not split or escaped its scope");
+        block.Invoke(ally, new object[] { 0 });
+    }
+
     private static string Result(MethodInfo method, object?[] args)
     {
         try { return "value:" + method.Invoke(null, args); }
@@ -167,6 +200,7 @@ public static partial class IntegrationSmoke
             EventPatches.Install(harmony);
             WalletGold.Install(harmony);
             MerchantGold.Install(harmony);
+            RestHealing.Install(harmony);
             Tracker.Install(harmony);
             RelicHover.Install(harmony);
             Check(harmony.GetPatchedMethods().Any(method =>
@@ -226,11 +260,13 @@ public static partial class IntegrationSmoke
             Check(power.BeforeProbe(Task.CompletedTask).GetAwaiter().GetResult() == null, "Mixed power scope attributed");
             Check(Active.Value == null, "Scope was not restored");
             NumericObservers(ledger, source, enemy, ally);
+            MixedPlating(ledger, ally);
             DrawCases(ledger, source, ally.Player!);
             ExtraDamageCases(ledger, source, enemy, ally);
             MerchantCases();
             WalletCases();
             EfficiencyCases();
+            RestHealingCases();
             CheckpointCases.Run();
             Console.WriteLine($"PASS: {scopes} model scopes installed; all event patches/transpilers installed; four hook results preserved; real HP/heal/block/dry-run/exception observers validated; async power/mixed-stack checks passed; numeric bonus damage, preview exclusion, bonus block and duplicate reducer regressions passed.");
         }

@@ -72,19 +72,21 @@ internal static class ObservedEffects
 
     private static void HealPostfix(Creature __instance, decimal amount, DeltaState __state, bool __runOriginal) => Observe(() =>
     {
-        if (!__runOriginal || __state.Source is null || !IsAllied(__instance)) return;
+        if (!__runOriginal || !IsAllied(__instance)) return;
         // HealInternal receives the full offer, even at max HP. The game
         // truncates the resulting HP to whole points after capping it.
         var offered = decimal.Truncate(amount);
         if (offered <= 0) return;
         var gained = Math.Clamp((decimal)__instance.CurrentHp - __state.Before, 0m, offered);
+        var source = __state.Source ?? RestHealing.TakeBonus(__instance, amount, ref offered, ref gained);
+        if (source is null) return;
         lock (Tracker.Gate)
         {
-            Tracker.Record(__state.Source, Metric.HealingOffered, offered);
-            Tracker.Record(__state.Source, Metric.Healing, gained);
+            Tracker.Record(source, Metric.HealingOffered, offered);
+            Tracker.Record(source, Metric.Healing, gained);
             // Older checkpoints know restored HP but have no corresponding
             // offers. Only pair HP measured here with this denominator.
-            Tracker.Record(__state.Source, Metric.HealingMeasured, gained);
+            Tracker.Record(source, Metric.HealingMeasured, gained);
         }
     });
 

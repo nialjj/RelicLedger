@@ -80,7 +80,9 @@ public sealed record MetricTotals
         Metric.CardsDrawn => this with { CardsDrawn = CardsDrawn + amount },
         Metric.Healing => this with { Healing = Healing + amount },
         Metric.BlockGained => this with { BlockGained = BlockGained + amount },
-        Metric.HealthSaved => this with { HealthSaved = HealthSaved + amount },
+        // Adding repeated fractions across several hits can differ from the
+        // one-time grant by a decimal unit. Never credit more than was granted.
+        Metric.HealthSaved => this with { HealthSaved = Math.Min(BlockGained, HealthSaved + amount) },
         Metric.Energy => this with { Energy = Energy + amount },
         Metric.Activations => this with { Activations = Activations + amount },
         Metric.PowersApplied => this with { PowersApplied = PowersApplied + amount },
@@ -98,7 +100,9 @@ public sealed record MetricTotals
 
 public sealed record RelicSnapshot(RelicSource Source, MetricTotals Totals);
 public sealed record FightSnapshot(string Id, string Label, bool Completed, IReadOnlyList<RelicSnapshot> Relics);
-public sealed record BlockLotSnapshot(string? SourceKey, decimal Amount);
+public sealed record BlockShareSnapshot(string SourceKey, decimal Amount);
+public sealed record BlockLotSnapshot(string? SourceKey, decimal Amount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<BlockShareSnapshot>? Shares = null);
 public sealed record CreatureBlockSnapshot(string CreatureId, IReadOnlyList<BlockLotSnapshot> Lots);
 public sealed record LedgerSnapshot(
     int SchemaVersion,
@@ -271,28 +275,7 @@ public sealed class Ledger
     }
 
     /// <summary>Remove expired or otherwise lost block without crediting health saved.</summary>
-    public decimal DiscardBlock(string creatureId, decimal amount)
-    {
-        Required(creatureId, nameof(creatureId));
-        Nonnegative(amount);
-        lock (_gate)
-        {
-            if (!_block.TryGetValue(creatureId, out var lots)) return 0;
-            var removed = Math.Min(amount, lots.Sum(l => l.Amount));
-            var remaining = amount;
-            var retained = new Queue<BlockLotSnapshot>();
-            while (lots.Count > 0)
-            {
-                var lot = lots.Dequeue();
-                var discard = Math.Min(remaining, lot.Amount);
-                remaining -= discard;
-                if (discard < lot.Amount) retained.Enqueue(lot with { Amount = lot.Amount - discard });
-            }
-            if (retained.Count == 0) _block.Remove(creatureId);
-            else _block[creatureId] = retained;
-            return removed;
-        }
-    }
+    public decimal DiscardBlock(string creatureId, decimal amount) => RemoveBlock(creatureId, amount, absorbed: false);
 
     /// <summary>
     /// Match observed block after a resume or an uninstrumented change. New block
@@ -328,24 +311,71 @@ public sealed class Ledger
         }
     }
 
-    /// <summary>
-    /// Consume only block that the game reports absorbed damage. Returns credited
-    /// relic block, capped by tracked lots; unattributed block absorbs its share.
-    /// </summary>
-    public decimal ConsumeBlock(string creatureId, decimal amount)
+    // Keep one merged Plating grant in a single FIFO position. Putting all
+    // relic block first or last would bias the result when a hit uses only part.
+    internal void GainSharedBlock(string creatureId, decimal amount, IReadOnlyDictionary<RelicSource, decimal> shares)
+    {
+        Required(creatureId, nameof(creatureId));
+        Nonnegative(amount);
+        var portions = new List<BlockShareSnapshot>();
+        decimal allocated = 0;
+        foreach (var (source, value) in shares)
+        {
+            ValidateSource(source);
+            Nonnegative(value);
+            if (value == 0) continue;
+            allocated += value;
+            if (allocated > amount) throw new ArgumentException("Block shares exceed the grant.", nameof(shares));
+            portions.Add(new(source.Key, value));
+        }
+        if (amount == 0) return;
+        lock (_gate)
+        {
+            foreach (var (source, value) in shares) Record(source, Metric.BlockGained, value);
+            if (!_block.TryGetValue(creatureId, out var lots)) _block[creatureId] = lots = new();
+            lots.Enqueue(new(null, amount, portions.AsReadOnly()));
+        }
+    }
+
+    /// <summary>Credit only tracked relic block that absorbed damage.</summary>
+    public decimal ConsumeBlock(string creatureId, decimal amount) => RemoveBlock(creatureId, amount, absorbed: true);
+
+    private decimal RemoveBlock(string creatureId, decimal amount, bool absorbed)
     {
         Required(creatureId, nameof(creatureId));
         Nonnegative(amount);
         lock (_gate)
         {
             if (!_block.TryGetValue(creatureId, out var lots)) return 0;
-            decimal credited = 0;
+            decimal credited = 0, removed = 0;
             while (amount > 0 && lots.Count > 0)
             {
                 var lot = lots.Dequeue();
                 var consumed = Math.Min(amount, lot.Amount);
                 amount -= consumed;
-                if (lot.SourceKey is not null && _relics.TryGetValue(lot.SourceKey, out var row))
+                removed += consumed;
+                if (lot.Shares is { } shares)
+                {
+                    var retained = new List<BlockShareSnapshot>();
+                    decimal used = 0, left = 0;
+                    foreach (var share in shares)
+                    {
+                        var spent = Math.Min(consumed - used, AttributionMath.Proportion(share.Amount, lot.Amount, consumed));
+                        used += spent;
+                        if (absorbed && spent > 0)
+                            Record(_relics[share.SourceKey].Source, Metric.HealthSaved, spent);
+                        // Cap both sums independently in case a repeating fraction rounded up.
+                        var keep = Math.Min(lot.Amount - consumed - left, share.Amount - spent);
+                        if (keep > 0)
+                        {
+                            retained.Add(share with { Amount = keep });
+                            left += keep;
+                        }
+                    }
+                    credited += used;
+                    lot = lot with { Shares = retained.AsReadOnly() };
+                }
+                else if (absorbed && lot.SourceKey is not null && _relics.TryGetValue(lot.SourceKey, out var row))
                 {
                     Record(row.Source, Metric.HealthSaved, consumed);
                     credited += consumed;
@@ -360,7 +390,7 @@ public sealed class Ledger
                 }
             }
             if (lots.Count == 0) _block.Remove(creatureId);
-            return credited;
+            return absorbed ? credited : removed;
         }
     }
 
@@ -422,7 +452,21 @@ public sealed class Ledger
                 if (lot is null || lot.Amount < 0) throw new InvalidDataException("Invalid block lot.");
                 if (lot.SourceKey is not null && !ledger._relics.ContainsKey(lot.SourceKey))
                     throw new InvalidDataException("Unknown block relic source.");
-                if (lot.Amount > 0) lots.Enqueue(lot);
+                if (lot.Shares is { } shares)
+                {
+                    if (lot.SourceKey is not null) throw new InvalidDataException("Ambiguous block source.");
+                    decimal allocated = 0;
+                    var keys = new HashSet<string>(StringComparer.Ordinal);
+                    foreach (var portion in shares)
+                    {
+                        if (portion is null || portion.Amount <= 0 || portion.Amount > lot.Amount - allocated ||
+                            portion.SourceKey is null || !ledger._relics.ContainsKey(portion.SourceKey) || !keys.Add(portion.SourceKey))
+                            throw new InvalidDataException("Invalid block share.");
+                        allocated += portion.Amount;
+                    }
+                    if (lot.Amount > 0) lots.Enqueue(lot with { Shares = Array.AsReadOnly(shares.ToArray()) });
+                }
+                else if (lot.Amount > 0) lots.Enqueue(lot);
             }
             if (!ledger._block.TryAdd(creature.CreatureId, lots)) throw new InvalidDataException("Duplicate block creature.");
         }

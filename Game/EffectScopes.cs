@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using RelicLedger.Core;
 
 namespace RelicLedger.Game;
@@ -21,6 +22,8 @@ namespace RelicLedger.Game;
 internal static class EffectScopes
 {
     private static readonly AsyncLocal<RelicSource?> Active = new();
+    private static readonly AsyncLocal<PlatingPower?> Plating = new();
+    private readonly record struct Scope(RelicSource? Source, PlatingPower? Plating);
     private static readonly Dictionary<short, OpCode> Opcodes = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(f => f.FieldType == typeof(OpCode))
@@ -28,6 +31,7 @@ internal static class EffectScopes
         .ToDictionary(o => o.Value);
 
     public static RelicSource? Current => Active.Value;
+    public static PlatingPower? CurrentPlating => Plating.Value;
 
     public static int Install(Harmony harmony)
     {
@@ -88,9 +92,12 @@ internal static class EffectScopes
         (method.Name.StartsWith("Before", StringComparison.Ordinal) ||
          method.Name.StartsWith("After", StringComparison.Ordinal));
 
-    private static void RelicPrefix(AbstractModel __instance, out RelicSource? __state)
+    private static void RelicPrefix(AbstractModel __instance, out Scope __state)
     {
-        __state = Active.Value;
+        __state = new(Active.Value, Plating.Value);
+        // A merged Plating grant has no single owner. Retain its identity across
+        // the command so its actual block can be divided by stack provenance.
+        Plating.Value = __instance as PlatingPower;
         try
         {
             // A stacked power is attributed only while its entire current amount has
@@ -105,15 +112,17 @@ internal static class EffectScopes
         catch { Active.Value = null; }
     }
 
-    private static void ClearPrefix(out RelicSource? __state)
+    private static void ClearPrefix(out Scope __state)
     {
-        __state = Active.Value;
+        __state = new(Active.Value, Plating.Value);
         Active.Value = null;
+        Plating.Value = null;
     }
 
-    private static Exception? Restore(Exception? __exception, RelicSource? __state)
+    private static Exception? Restore(Exception? __exception, Scope __state)
     {
-        Active.Value = __state;
+        Active.Value = __state.Source;
+        Plating.Value = __state.Plating;
         return __exception;
     }
 

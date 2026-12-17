@@ -4,6 +4,42 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 ## In-game results
 
+### A complete run on v0.6.0
+
+On December 18, 2026, the Ironclad played a standard solo run at Ascension 0 on seed `SPIRE512`. The run ended in defeat against the Knowledge Demon on floor 33. A separate offline test mod chose legal destinations on the generated map, played cards from the hand at their actual energy cost, chose rewards and used the game's normal enemy turns. It sped up animations. No test commands granted relics, removed enemies or chose the outcome.
+
+The game recorded 16 fights over 97 turns. A separate observer recorded native HP and block changes, power stacks, actual draws, wallet changes and relic flashes. We compared those observations with each fight, the cumulative F8 table after every victory, the final tables and the post-run summary. Reopening the archive and selecting the best bonus damage fight led to the Knowledge Demon.
+
+| Floor | Encounter | Bonus damage | Relic block | HP saved | HP healed | Extra cards |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | Seapunk | 0 | 0 | 0 | 1 | 0 |
+| 3 | Toadpoles | 0 | 0 | 0 | 4 | 0 |
+| 4 | Sludge Spinner | 0 | 0 | 0 | 6 | 0 |
+| 7 | Haunted Ship | 6.61 | 0 | 0 | 3 | 0 |
+| 8 | Punch Construct | 5.62 | 0 | 0 | 5 | 0 |
+| 12 | Skulking Colony | 6.99 | 10 | 6 | 6 | 0 |
+| 14 | Many Corpse Slugs | 5.77 | 7 | 0 | 6 | 2 |
+| 15 | Fossil Stalker | 3.95 | 7 | 0 | 0 | 2 |
+| 17 | Lagavulin Matriarch | 11.58 | 10 | 6 | 6 | 2 |
+| 19 | Exoskeletons | 7.6 | 10 | 4 | 1 | 2 |
+| 20 | Bowlbugs | 6.15 | 7 | 7 | 6 | 2 |
+| 21 | Ovicopter | 9.59 | 13 | 8.5 | 6 | 2 |
+| 25 | An Automaton Pair | 11.36 | 12.8 | 4.13 | 6 | 2 |
+| 30 | Bowlbug Swarm | 9.85 | 10 | 3 | 6 | 2 |
+| 31 | Spiny Toad | 8.2 | 11.71 | 3 | 6 | 2 |
+| 33 | Knowledge Demon | 18.31 | 14.14 | 3.93 | 0 | 2 |
+| | **All fights** | **111.58** | **112.66** | **45.56** | **68** | **20** |
+| | **Whole run** | **111.58** | **112.66** | **45.56** | **83** | **20** |
+
+Totals use unrounded values. Rounding each fight first can change the displayed sum by a hundredth.
+
+- **Gorget and Stone Armor.** Four fights exposed lost credit in v0.5.0 when both sources supplied Plating. We verified v0.6.0 by reconstructing each grant with the relic's share of the active stacks and spending block in gain order. Gorget accounted for 45.56 HP saved out of 112.66 block. Expired block received no HP credit.
+- **Regal Pillow.** On floor 32, resting healed 39 HP, from 28 to 67. The rest site supplied 24 and the relic supplied 15. Those 15 belong only to the whole run. Burning Blood restored the other 68. The report showed 83 of 105 potential HP restored and 22 overheal.
+- **Vajra.** The game charged 150 gold. The observer calculated bonus damage from actual enemy HP loss and the relic's share of each attack, including weak, vulnerable and lethal hits. No profit was assigned to combat benefits.
+- **Validation scope.** The initial map driver skipped the Act 2 Ancient. That trial is excluded. The corrected run checked all 32 selected destinations against the map's travelable points, included both Ancients and matched the game's history. All 2,148 native event checks and 154 history checks passed. We also checked 5,272 individual table values, including zeros and totals.
+
+### Earlier test setup
+
 On December 17, 2026, an offline test profile ran the actual Windows game with a 1280×720 viewport. The test loaded a copy of the installed v0.1.1 DLL and then the v0.1.2 release candidate. A separate test mod drove the game commands, read game state directly and captured the F8 table. The test mod is excluded from the release.
 
 ### Run reports and efficiency in v0.5.0
@@ -91,12 +127,12 @@ In a separate v0.1.2 fight the Shrinker Beetle opened with its non-damaging Shri
 
 ### Scope
 
-These were controlled single-player tests. A full campaign, co-op, additional resolutions, every relic interaction and compatibility with other mods remain unverified. The sandboxed game logged certificate, task and shutdown resource warnings. An initial fresh-profile trial hit a tutorial error and was excluded. The reported runs used tutorials off and completed without combat exceptions.
+These were single-player tests. The completed run ended in Act 2. A natural Act 3 victory, co-op, every relic interaction and compatibility with other mods remain unverified. The sandboxed game logged certificate, task and shutdown resource warnings. An initial fresh-profile trial hit a tutorial error and was excluded. The reported runs used tutorials off and completed without combat exceptions.
 
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **223 assertions across 17 scenarios**, including weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **238 assertions across 18 scenarios**, including shared Plating, weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.
 - Real managed creature damage, healing and block methods retained their results. Dry-run mutations, overkill, overhealing and original exceptions behaved correctly.

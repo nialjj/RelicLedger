@@ -28,7 +28,7 @@ $response=Join-Path $WorkPath 'compile.rsp'
     $references+('/reference:"'+$mod+'"')+('"'+(Join-Path $PSScriptRoot 'IntegrationSmoke.cs')+'"')+
     ('"'+(Join-Path $PSScriptRoot 'EffectCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'CheckpointCases.cs')+'"')+
     ('"'+(Join-Path $PSScriptRoot 'MerchantCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'WalletCases.cs')+'"')+
-    ('"'+(Join-Path $PSScriptRoot 'EfficiencyCases.cs')+'"') |
+    ('"'+(Join-Path $PSScriptRoot 'EfficiencyCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'RestHealingCases.cs')+'"') |
     Set-Content -LiteralPath $response -Encoding utf8
 & $dotnetExe $Compiler "@$response"
 if($LASTEXITCODE -ne 0){ throw 'Integration smoke compilation failed.' }
