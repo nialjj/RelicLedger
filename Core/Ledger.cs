@@ -10,7 +10,7 @@ public enum Metric
 {
     Damage, CardsDrawn, Healing, BlockGained, HealthSaved, Energy,
     Activations, PowersApplied, BonusDamage, DamageReduced,
-    GoldGained, GoldSaved, GoldLost, NetGold
+    GoldGained, GoldSaved, GoldLost, NetGold, PurchasePrice, HealingOffered, HealingMeasured
 }
 
 /// <summary>An owner's relic type. Duplicate copies of the same relic are grouped.</summary>
@@ -36,6 +36,17 @@ public sealed record MetricTotals
     public decimal GoldGained { get; init; }
     public decimal GoldSaved { get; init; }
     public decimal GoldLost { get; init; }
+    public decimal PurchasePrice { get; init; }
+    // Older checkpoints contain Healing without matching offers. Pair new
+    // offers only with the restored HP observed at the same time.
+    public decimal HealingOffered { get; init; }
+    public decimal HealingMeasured { get; init; }
+    [JsonIgnore] public decimal UnusedBlock => Math.Max(0, BlockGained - HealthSaved);
+    [JsonIgnore] public decimal Overheal => Math.Max(0, HealingOffered - HealingMeasured);
+    [JsonIgnore] public decimal? BlockUsedPercent => Percent(HealthSaved, BlockGained);
+    [JsonIgnore] public decimal? HealUsedPercent => Percent(HealingMeasured, HealingOffered);
+    public static decimal? Percent(decimal numerator, decimal denominator) =>
+        denominator > 0 ? numerator / denominator * 100 : null;
 
     // Include the balance in reports but always recompute it from the three
     // components, including when loading checkpoints from before gold tracking.
@@ -57,6 +68,9 @@ public sealed record MetricTotals
         Metric.GoldSaved => GoldSaved,
         Metric.GoldLost => GoldLost,
         Metric.NetGold => NetGold,
+        Metric.PurchasePrice => PurchasePrice,
+        Metric.HealingOffered => HealingOffered,
+        Metric.HealingMeasured => HealingMeasured,
         _ => throw new ArgumentOutOfRangeException(nameof(metric))
     };
 
@@ -75,6 +89,9 @@ public sealed record MetricTotals
         Metric.GoldGained => this with { GoldGained = GoldGained + amount },
         Metric.GoldSaved => this with { GoldSaved = GoldSaved + amount },
         Metric.GoldLost => this with { GoldLost = GoldLost + amount },
+        Metric.PurchasePrice => this with { PurchasePrice = PurchasePrice + amount },
+        Metric.HealingOffered => this with { HealingOffered = HealingOffered + amount },
+        Metric.HealingMeasured => this with { HealingMeasured = HealingMeasured + amount },
         _ => throw new ArgumentOutOfRangeException(nameof(metric))
     };
 }

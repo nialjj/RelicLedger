@@ -1,8 +1,22 @@
 # Relic Ledger
 
-Relic Ledger **v0.4.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**, including gold gained, saved and lost. Hover for highlights, click a relic for its complete breakdown, or press **F8** for the full run and individual fights.
+Relic Ledger **v0.5.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
 
-[Download v0.4.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.4.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+[Download v0.5.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.5.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+
+## Post-run report
+
+When a run ends, click **Run report** or press **F8**. You can also open the report during a run. The six totals show which relic led each category. The fight highlights link to the encounter with the highest combined value in each category. Only finished encounters with a positive result qualify. Ties go to the earliest encounter.
+
+Use the run picker to revisit the 12 most recent results, including after a restart. Switch to **Relics** or **Efficiency & shop** to inspect that run or a single fight. Click a column heading to sort, then click again to reverse the order. Use the player filter to see just one player's contributions.
+
+### Efficiency and shop payback
+
+- **Block used** divides the block actually consumed by the block granted. During combat, unused block can still absorb damage.
+- **Healing used** divides actual healing by the amount offered before the HP cap. If Burning Blood offers 6 HP and restores 2, it shows 4 overheal and 33.3% used. The report uses totals across all offers, so small and large heals have the right weights.
+- **Price paid** is the checkout amount after any discounts. **Paid back** compares a purchased gold-producing relic's net gold with its price. **After cost** subtracts that price. A Membership Card bought for 189 gold that saves 121 has paid back 64% and still needs 68 to break even. Relics with no measured gold return mechanic show only the price.
+
+Purchase prices are separate from the existing net gold metric. Multiple copies of a relic share the owner's totals, including any earnings from earlier copies. The report cannot assign a gold value to combat benefits.
 
 ## Reading relic stats
 
@@ -15,7 +29,7 @@ Relic Ledger **v0.4.0** tracks relic effects in Slay the Spire 2 **public beta v
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.4.0.zip`.
+2. Extract `RelicLedger-v0.5.0.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
 5. Start or continue a run. Hover over an owned relic, click it, or press **F8**.
@@ -59,7 +73,7 @@ The Boot gets credit for the extra HP removed after block. Paper Phrog and Paper
 
 Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned. Additive Strength and Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, RNG changes, future value of cards drawn, orb attribution, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes. Other mods' custom callbacks are not automatically covered.
 
-Enabling the mod halfway through a run cannot reconstruct earlier effects. This version displays the current/last run in its own panel; archived runs are saved as JSON and are not integrated into the game's Run History screen.
+Enabling the mod halfway through a run cannot reconstruct earlier effects. Old checkpoints keep their healing totals. Healing efficiency uses only the offers and corresponding restored HP measured since v0.5.0. Earlier purchases and pre-update finished runs cannot be reconstructed. The run picker lives in the mod's own panel.
 
 ## Saves and reports
 
@@ -69,6 +83,7 @@ The mod writes separate files under:
 %APPDATA%\SlayTheSpire2\mod_configs\RelicLedger\
   reports\<run-id>.json       live totals and every fight
   checkpoints\<run-id>.json   statistics matching a successful game save
+  finished\<run-id>.json      outcome, character, seed and final statistics
   metadata.json
 ```
 

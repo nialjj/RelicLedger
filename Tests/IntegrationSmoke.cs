@@ -230,6 +230,7 @@ public static partial class IntegrationSmoke
             ExtraDamageCases(ledger, source, enemy, ally);
             MerchantCases();
             WalletCases();
+            EfficiencyCases();
             CheckpointCases.Run();
             Console.WriteLine($"PASS: {scopes} model scopes installed; all event patches/transpilers installed; four hook results preserved; real HP/heal/block/dry-run/exception observers validated; async power/mixed-stack checks passed; numeric bonus damage, preview exclusion, bonus block and duplicate reducer regressions passed.");
         }

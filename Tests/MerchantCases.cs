@@ -35,7 +35,7 @@ public static partial class IntegrationSmoke
         var ledger = new Ledger("purchases");
         var previous = Tracker.Current;
         var owner = Blank<Player>();
-        var entry = Blank<MerchantPotionEntry>();
+        MerchantEntry entry = Blank<MerchantPotionEntry>();
         Set(entry, "_player", owner);
         var half = Blank<PriceRelic>();
         half.Factor = 0.5m;
@@ -101,8 +101,51 @@ public static partial class IntegrationSmoke
             half.Factor = 1.25m;
             Attempt(() => { Quote(120, half); Debit(150, 150); Complete(); });
             Check(Totals(ledger, half.Source).GoldLost == 30, "Relic surcharge not recorded");
+            Check(Totals(ledger, half.Source).PurchasePrice == 0 && Totals(ledger, courier.Source).PurchasePrice == 0,
+                "Potion price attributed to the discount relic");
+
+            // Buying a discount relic can change its own displayed Cost before
+            // the purchase event. The only valid price is the amount debited.
+            entry = Blank<MerchantRelicEntry>();
+            Set(entry, "_player", owner);
+            Set(entry, "<Model>k__BackingField", half);
+            var owned = new System.Collections.Generic.List<RelicModel>();
+            Set(owner, "_relics", owned);
+            half.Factor = 0.5m;
+            Attempt(() => { Quote(155); Debit(155, 155); Complete(); });
+            Check(Totals(ledger, half.Source).PurchasePrice == 0, "Ungranted relic acquired a price");
+            Attempt(() =>
+            {
+                Quote(155);
+                Debit(155, 155);
+                owned.Add(half);
+                Quote(155, half);
+                Set(entry, "<Model>k__BackingField", null!);
+                Complete();
+                Complete();
+            });
+            Check(Totals(ledger, half.Source).PurchasePrice == 155 && Totals(ledger, half.Source).GoldSaved == 51,
+                "Changed quote, slot clearing or duplicate event altered purchase price");
+
+            // Courier restock and nested grants must not redirect the payment.
+            Set(entry, "<Model>k__BackingField", courier);
+            owned.Add(courier);
+            Attempt(() => { Quote(101, half); Debit(50, 50); Complete(); }, ignoreCost: true);
+            Attempt(() => { Quote(101, half); Debit(50, 50); });
+            Attempt(() => { Quote(101, half); Debit(50, 49); Complete(); });
+            Check(Totals(ledger, courier.Source).PurchasePrice == 0, "Free or incomplete grant counted as a purchase");
+            Attempt(() =>
+            {
+                Quote(101, half);
+                Debit(50, 50);
+                Set(entry, "<Model>k__BackingField", half);
+                Complete();
+            });
+            Check(Totals(ledger, courier.Source).PurchasePrice == 50 && Totals(ledger, half.Source).PurchasePrice == 155,
+                "Restocked item captured the original relic's discounted price");
+            Check(Totals(ledger, half.Source).GoldSaved == 102, "Buying a discounted relic lost its separate savings");
             Check(ledger.Snapshot().Fights.Count == 0, "Merchant purchase created a combat");
-            Console.WriteLine("PASS: merchant previews, failed or stale purchases, stacked rounding, restock and surcharge.");
+            Console.WriteLine("PASS: merchant previews, failed or stale purchases, stacked discounts, restock, surcharge and relic prices.");
         }
         finally
         {

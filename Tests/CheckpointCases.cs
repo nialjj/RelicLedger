@@ -44,6 +44,7 @@ internal static class CheckpointCases
             players.Add(player);
         }
         Set(state, "_players", players);
+        Set(state, "_mapPointHistory", new List<List<MegaCrit.Sts2.Core.Runs.History.MapPointHistoryEntry>>());
         return state;
     }
 
@@ -135,9 +136,31 @@ internal static class CheckpointCases
             restored.Record(source, Metric.Damage, 3);
             Finish(Task.CompletedTask, Capture()).GetAwaiter().GetResult();
             Check(LedgerStore.Load(path)!.Snapshot().Relics.Single().Totals.Damage == 3, "Synchronous save failed");
+            var finishedDir = Path.Combine(directory.FullName, "finished");
+            Check(!Directory.Exists(finishedDir), "Regular saves produced an ending");
+            restored.BeginFight("lost", "Final encounter");
+            restored.Record(source, Metric.PurchasePrice, 100);
+            restored.Record(source, Metric.HealingOffered, 6);
+            restored.Record(source, Metric.HealingMeasured, 2);
+            Call("AfterRunEnded", RunManager.Instance, false);
+            Check(RunReports.Current is { Outcome: "Defeat" } && RunReports.History().Count == 1,
+                "Missing or duplicate finished report");
+            var finished = RunReports.Current!;
+            Check(finished.Snapshot.Fights.Single().Completed && finished.Snapshot.ActiveFightId == null,
+                "Defeat left the fight open");
+            Call("AfterRunEnded", RunManager.Instance, true);
+            Check(ReferenceEquals(finished, RunReports.Current), "Duplicate completion rewrote the outcome");
             Call("LoadRun", state, save.StartTime, true);
             Check(Tracker.Current!.RunId != restored.RunId && Tracker.Current.Snapshot().Relics.Count == 0 &&
                 Capture() == null, "Replay shared live run state");
+            Call("AfterRunEnded", RunManager.Instance, true);
+            Check(RunReports.Current == null && Directory.GetFiles(finishedDir).Length == 1, "Replay published a result");
+            File.WriteAllText(Path.Combine(finishedDir, "damaged.json"), "{");
+            var history = RunReports.History().Single();
+            var finalTotals = history.Snapshot.Relics.Single().Totals;
+            Check(history.Outcome == "Defeat" && finalTotals.PurchasePrice == 100 && finalTotals.Overheal == 4,
+                "Archive lost measurements or failed to recover after an unreadable file");
+            Console.WriteLine("PASS: finished reports, last combat, validation, duplicate endings and replay exclusion.");
             File.WriteAllText(path, "{");
             Call("LoadRun", state, save.StartTime, false);
             Check(Tracker.Current!.Snapshot().Relics.Count == 0 && Tracker.Status.Contains("load checkpoint"),

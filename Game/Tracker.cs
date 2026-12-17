@@ -60,7 +60,7 @@ public static class Tracker
         Log("Lifecycle hooks installed; reports and reload checkpoints are kept separately.");
     }
 
-    private static string StorageDirectory
+    internal static string StorageDirectory
     {
         get
         {
@@ -205,7 +205,7 @@ public static class Tracker
             {
                 if (Current == null) return;
                 Current.Record(source, metric, amount);
-                if (metric is Metric.GoldGained or Metric.GoldSaved or Metric.GoldLost) _pendingGoldReport = true;
+                if (metric is Metric.GoldGained or Metric.GoldSaved or Metric.GoldLost or Metric.PurchasePrice) _pendingGoldReport = true;
             }
         });
     }
@@ -254,11 +254,16 @@ public static class Tracker
             Save();
         });
 
-    private static void AfterRunEnded()
+    private static void AfterRunEnded(RunManager __instance, bool isVictory)
         => Guard("run end", () =>
         {
-            lock (Gate) Current?.EndFight();
-            Save();
+            lock (Gate)
+            {
+                if (_state == null || !ReferenceEquals(_state, ManagerState(__instance))) return;
+                Current?.EndFight();
+                Save();
+                if (!_replay && Current != null) RunReports.Finish(__instance, _state, isVictory, Current);
+            }
         });
 
     /// <summary>Write a user-readable live report, without advancing the reload checkpoint.</summary>

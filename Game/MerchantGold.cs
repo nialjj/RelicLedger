@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Threading;
@@ -14,7 +15,7 @@ using RelicLedger.Core;
 
 namespace RelicLedger.Game;
 
-/// <summary>Attribute price changes to completed, paid purchases only.</summary>
+/// <summary>Attribute discounts and relic acquisition costs to completed, paid purchases only.</summary>
 public static class MerchantGold
 {
     private sealed class Purchase
@@ -24,6 +25,8 @@ public static class MerchantGold
         public readonly Ledger Ledger;
         public readonly List<(RelicModel Relic, decimal Saved)> Changes = new();
         public decimal Price;
+        public RelicModel? BoughtRelic;
+        public int AmountPaid;
         public int ExpectedBalance;
         public bool Charged;
         public bool Paid;
@@ -108,7 +111,11 @@ public static class MerchantGold
         // and Courier may replace the item. Freeze the quote at the actual debit.
         purchase.Charged = true;
         if (amount <= 0 || amount != decimal.Truncate(purchase.Price) || amount > player.Gold) return;
-        purchase.ExpectedBalance = player.Gold - (int)amount;
+        // RelicCmd.Obtain assigns this same mutable model to the buyer. The slot
+        // can already be empty or restocked by the time Complete runs.
+        purchase.BoughtRelic = (purchase.Entry as MerchantRelicEntry)?.Model;
+        purchase.AmountPaid = (int)amount;
+        purchase.ExpectedBalance = player.Gold - purchase.AmountPaid;
         __state = purchase;
     }
 
@@ -126,6 +133,8 @@ public static class MerchantGold
         lock (Tracker.Gate)
         {
             if (Tracker.Current != purchase.Ledger) return;
+            if (purchase.BoughtRelic is { } bought && player.Relics.Any(r => ReferenceEquals(r, bought)))
+                Tracker.Record(Tracker.Source(bought), Metric.PurchasePrice, purchase.AmountPaid);
             foreach (var (relic, saved) in purchase.Changes)
                 Tracker.Record(Tracker.Source(relic), saved > 0 ? Metric.GoldSaved : Metric.GoldLost, Math.Abs(saved));
         }

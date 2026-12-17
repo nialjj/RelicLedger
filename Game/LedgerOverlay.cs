@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using Godot;
 using RelicLedger.Core;
@@ -43,6 +42,38 @@ public static class LedgerOverlay
         ("Gold saved", "Discounts on completed shop purchases, after any shop sale.", x => x.GoldSaved),
         ("Gold lost", "Relic costs and gold denied by Ectoplasm. Excludes regular purchases.", x => x.GoldLost),
         ("Net gold", "Gold gained plus discounts, minus relic costs and blocked gold.", x => x.NetGold)
+    };
+
+
+    private enum Page { Relics, Efficiency, Report }
+    private static Page _page;
+    private static int _sort = -1;
+    private static bool _ascending;
+    private static readonly List<Button> Tabs = new();
+    private static readonly List<FinishedRun?> Runs = new();
+    private static FinishedRun? _archive;
+    private static FinishedRun? _knownEnd;
+    private static Ledger? _knownLedger;
+    private static VBoxContainer _layout = null!;
+    private static Label _note = null!;
+    private static OptionButton _runs = null!;
+    private static Button _save = null!;
+    private static Button _launch = null!;
+    private static ScrollContainer? _recap;
+    private static readonly (string Title, string Tooltip, Func<ResourceUse, decimal?> Value, bool Percent)[] Uses =
+    {
+        ("Block", "Block granted.", x => x.Block > 0 ? x.Block : null, false),
+        ("Absorbed", "Relic block spent against incoming hits.", x => x.Block > 0 ? x.Absorbed : null, false),
+        ("Unused", "Includes block still available in a live fight.", x => x.Block > 0 ? x.Unused : null, false),
+        ("Block used", "Share of granted block that absorbed damage.", x => x.BlockPercent, true),
+        ("Heal offered", "Total healing before the max HP cap, observed since v0.5.", x => x.Offered > 0 ? x.Offered : null, false),
+        ("Restored", "Healing received from these measured offers.", x => x.Offered > 0 ? x.Restored : null, false),
+        ("Overheal", "Healing above the missing HP.", x => x.Offered > 0 ? x.Overheal : null, false),
+        ("Heal used", "Share of offered HP that was restored.", x => x.HealPercent, true),
+        ("Price paid", "Amount actually charged for this relic.", x => x.Spent > 0 ? x.Spent : null, false),
+        ("Returned", "Net gold credited to purchased gold-producing relics.", x => x.Investment > 0 ? x.Returned : null, false),
+        ("After cost", "Net gold minus the price of gold-producing relics.", x => x.Profit, false),
+        ("Paid back", "100% means the relic has paid for itself in gold.", x => x.Payback, true)
     };
 
     public static void Install()
@@ -102,15 +133,30 @@ public static class LedgerOverlay
         layout.AddThemeConstantOverride("separation", 14);
         panel.AddChild(layout);
 
+        _layout = layout;
+        Tabs.Clear();
         var heading = new HBoxContainer();
+        heading.AddThemeConstantOverride("separation", 10);
         layout.AddChild(heading);
         var title = new Label { Text = "RELIC LEDGER", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         title.AddThemeFontSizeOverride("font_size", 28);
         title.AddThemeColorOverride("font_color", new Color("e4d3a9"));
         heading.AddChild(title);
-        var save = new Button { Text = "Save report", TooltipText = "Save current statistics to the mod's local JSON report." };
-        save.Pressed += () => { Tracker.Save(); Refresh(true); };
-        heading.AddChild(save);
+        foreach (var (name, page) in new[] { ("Relics", Page.Relics), ("Efficiency & shop", Page.Efficiency), ("Run report", Page.Report) })
+        {
+            var tab = new Button
+            {
+                Name = "Ledger" + page, Text = name, FocusMode = Control.FocusModeEnum.None,
+                CustomMinimumSize = new Vector2(page == Page.Efficiency ? 224 : 156, 43)
+            };
+            tab.AddThemeFontSizeOverride("font_size", 19);
+            tab.Pressed += () => SelectPage(page);
+            Tabs.Add(tab);
+            heading.AddChild(tab);
+        }
+        _save = new Button { Text = "Save report", TooltipText = "Save current statistics to the mod's local JSON report." };
+        _save.Pressed += () => { Tracker.Save(); Refresh(true); };
+        heading.AddChild(_save);
         var close = new Button { Text = "Close  [F8]", FocusMode = Control.FocusModeEnum.None };
         close.Pressed += () => panel.Hide();
         heading.AddChild(close);
@@ -138,6 +184,21 @@ public static class LedgerOverlay
         _search.TextChanged += _ => Refresh(true);
         filters.AddChild(_search);
 
+
+        _runs = new OptionButton
+        {
+            Name = "RunPicker", FitToLongestItem = false, CustomMinimumSize = new Vector2(475, 38),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            TooltipText = "View the current run or select a recent finished run."
+        };
+        _runs.ItemSelected += i =>
+        {
+            if (i < 0 || i >= Runs.Count) return;
+            _archive = Runs[(int)i];
+            _runId = "";
+            SelectPage(_archive == null ? Page.Relics : Page.Report);
+        };
+        filters.AddChild(_runs);
         _summary = new Label { Text = "No run tracked yet." };
         _summary.AddThemeColorOverride("font_color", new Color("8ccec0"));
         layout.AddChild(_summary);
@@ -165,16 +226,6 @@ public static class LedgerOverlay
         _table.SetColumnCustomMinimumWidth(0, 225);
         _table.SetColumnExpand(0, true);
         _table.SetColumnExpandRatio(0, 3);
-        for (var i = 0; i < Columns.Length; i++)
-        {
-            _table.SetColumnTitle(i + 1, Columns[i].Title);
-            _table.SetColumnCustomMinimumWidth(i + 1, Columns[i].Title.Length switch
-            {
-                >= 11 => 122, >= 9 => 109, >= 8 => 98, _ => 85
-            });
-            _table.SetColumnTitleAlignment(i + 1, HorizontalAlignment.Right);
-            _table.SetColumnExpand(i + 1, false);
-        }
         layout.AddChild(_table);
         var note = new Label
         {
@@ -183,36 +234,139 @@ public static class LedgerOverlay
         };
         note.AddThemeFontSizeOverride("font_size", 15);
         note.AddThemeColorOverride("font_color", new Color("b0bec7"));
+        _note = note;
         layout.AddChild(note);
         _status = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         _status.AddThemeFontSizeOverride("font_size", 14);
         _status.AddThemeColorOverride("font_color", new Color("a5afb5"));
         layout.AddChild(_status);
 
+        _launch = launch;
+        panel.VisibilityChanged += () =>
+        {
+            // Keep the shortcut active, but don't leave a button under the open report.
+            launch.Modulate = panel.Visible ? Colors.Transparent : Colors.White;
+            launch.MouseFilter = panel.Visible ? Control.MouseFilterEnum.Ignore : Control.MouseFilterEnum.Stop;
+        };
         launch.Pressed += () =>
         {
-            panel.Visible = !panel.Visible;
-            if (panel.Visible) Refresh(true);
-            else _search?.ReleaseFocus();
+            if (panel.Visible)
+            {
+                _search?.ReleaseFocus();
+                panel.Hide();
+            }
+            else
+            {
+                Open();
+                panel.Show();
+            }
+        };
+        _table.ColumnTitleClicked += (col, mouse) =>
+        {
+            if (mouse != (long)MouseButton.Left || col < 0 || col >= _table.Columns) return;
+            _ascending = _sort == col ? !_ascending : col == 0;
+            _sort = (int)col;
+            Callable.From(() => Refresh(true)).CallDeferred();
         };
         var refresh = new Timer { WaitTime = 0.5, Autostart = true, IgnoreTimeScale = true };
         refresh.Timeout += () =>
         {
             Tracker.FlushGoldReport();
+            var end = RunReports.Current;
+            if (_knownLedger != Tracker.Current || _knownEnd != end)
+            {
+                UpdateLaunch(end);
+                if (panel.Visible) Open();
+            }
             if (panel.Visible) Refresh(false);
         };
         _layer.AddChild(refresh);
         scene.Root.CallDeferred(Node.MethodName.AddChild, _layer);
     }
 
+    private static void UpdateLaunch(FinishedRun? end)
+    {
+        _knownLedger = Tracker.Current;
+        _knownEnd = end;
+        _launch.Text = end == null ? "Relic stats  [F8]" : "Run report  [F8]";
+        _launch.TooltipText = end == null ? "Open relic statistics and past runs."
+            : "View your fights, relic leaders and shop payback.";
+        _launch.AddThemeColorOverride("font_color", new Color(end == null ? "e8edef" : "ffda89"));
+        _launch.OffsetLeft = end == null ? -205 : -258;
+        _launch.OffsetTop = end == null ? -142 : -160;
+        if (end == null) _launch.RemoveThemeStyleboxOverride("normal");
+        else _launch.AddThemeStyleboxOverride("normal", RunReportView.Surface("223c48", "ebc076", 16, 7));
+    }
+
+    private static void Open()
+    {
+        try
+        {
+            UpdateLaunch(RunReports.Current);
+            Runs.Clear();
+            _runs.Clear();
+            if (_knownLedger != null && _knownEnd == null)
+            {
+                Runs.Add(null);
+                _runs.AddItem("Current run");
+            }
+            foreach (var report in RunReports.History())
+            {
+                Runs.Add(report);
+                _runs.AddItem(report.Caption);
+            }
+            _runs.Visible = Runs.Count > 1 || Runs.FirstOrDefault() != null;
+            if (Runs.Count > 0) _runs.Select(0);
+            _archive = Runs.FirstOrDefault();
+            _runId = "";
+            SelectPage(_archive == null ? Page.Relics : Page.Report);
+        }
+        catch (Exception ex) { Tracker.Log("Report list: " + ex.Message); }
+    }
+
+    private static void SelectPage(Page page)
+    {
+        if (page != _page) { _sort = -1; _ascending = false; }
+        _page = page;
+        for (int i = 0; i < Tabs.Count; i++)
+        {
+            bool selected = i == (int)page;
+            Tabs[i].AddThemeStyleboxOverride("normal", RunReportView.Surface(
+                selected ? "284550" : "1c3039", selected ? "e2bf7b" : "36505c", 18, 7));
+            Tabs[i].AddThemeColorOverride("font_color", new Color(selected ? "ffdc95" : "cbdbdf"));
+        }
+        _save.Visible = _archive == null && Tracker.Current != null;
+        _note.Text = page == Page.Efficiency
+            ? "Unused block includes block still available. Payback compares gold returns to the price of gold-producing relics only."
+            : "Click a heading to sort. HP saved counts block spent on hits. Net gold includes discounts and blocked income, before purchase costs.";
+        Refresh(true);
+    }
+
+    private static void Jump(string fightId, Metric metric)
+    {
+        _scopeId = fightId;
+        _search!.Text = "";
+        _scope!.Select(ScopeIds.IndexOf(fightId));
+        SelectPage(Page.Relics);
+        _sort = metric switch
+        {
+            Metric.Damage => 1, Metric.BonusDamage => 2, Metric.CardsDrawn => 3, Metric.Healing => 4,
+            Metric.HealthSaved => 6, Metric.NetGold => 14, _ => -1
+        };
+        _ascending = false;
+        Refresh(true);
+    }
+
     private static void Refresh(bool force)
     {
+        if (!force && _archive != null) return;
         if (_scope == null || _owner == null || _search == null || _table == null || _summary == null || _status == null) return;
         try
         {
             LedgerSnapshot? snapshot;
-            lock (Tracker.Gate) snapshot = Tracker.Current?.Snapshot();
-            _status.Text = Tracker.Status;
+            lock (Tracker.Gate) snapshot = _archive?.Snapshot ?? Tracker.Current?.Snapshot();
+            _status.Text = _archive?.Caption ?? Tracker.Status;
+            foreach (var tab in Tabs) tab.Disabled = snapshot == null;
             if (snapshot == null)
             {
                 ScopeIds.Clear(); ScopeIds.Add("");
@@ -223,6 +377,8 @@ public static class LedgerOverlay
                 _owner.Clear(); _owner.AddItem("All players");
                 _owner.Visible = false;
                 _table.Clear();
+                if (_recap != null) _recap.Hide();
+                _summary.Visible = _table.Visible = _scope.Visible = _search.Visible = _note.Visible = _status.Visible = true;
                 _summary.Text = "Start or continue a run to track relic effects.";
                 return;
             }
@@ -266,63 +422,123 @@ public static class LedgerOverlay
                 force = true;
             }
 
+            bool recap = _page == Page.Report;
+            _summary.Visible = _table.Visible = _scope.Visible = _search.Visible = _note.Visible = !recap;
+            _status.Visible = !recap;
+            if (_recap != null) _recap.Visible = recap;
+            if (recap)
+            {
+                var stamp = _runId + _ownerId + _scopeSignature + string.Join("|", snapshot.Relics.Select(r => r.Totals));
+                if (!force && stamp == _renderSignature) return;
+                if (_recap != null) { _layout.RemoveChild(_recap); _recap.QueueFree(); }
+                _recap = RunReportView.Build(snapshot, _archive, _ownerId, Jump);
+                _layout.AddChild(_recap);
+                _renderSignature = stamp;
+                return;
+            }
+
             var fightScope = snapshot.Fights.FirstOrDefault(f => f.Id == _scopeId);
             var relics = fightScope == null ? snapshot.Relics : fightScope.Relics;
             var rows = relics
                 .Where(r => _ownerId.Length == 0 || r.Source.OwnerId == _ownerId)
                 .Where(r => string.IsNullOrWhiteSpace(_search.Text) || r.Source.DisplayName.Contains(_search.Text.Trim(), StringComparison.OrdinalIgnoreCase) || r.Source.RelicId.Contains(_search.Text.Trim(), StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(r => r.Totals.Damage + r.Totals.BonusDamage + r.Totals.HealthSaved + r.Totals.Healing)
-                .ThenBy(r => r.Source.DisplayName)
                 .ToArray();
-            var signature = _scopeId + _ownerId + _search.Text + string.Join(";", rows.Select(r => r.Source.Key + ":" + r.Source.DisplayName + ":" + string.Join(",", Columns.Select(c => c.Value(r.Totals)))));
+            var signature = _scopeId + _ownerId + _search.Text + string.Join(";", rows.Select(r => r.Source.Key + r.Source.DisplayName + r.Totals));
             if (!force && signature == _renderSignature) return;
+            RenderTable(rows, owners);
             _renderSignature = signature;
-            var vertical = _table.GetChildren(true).OfType<VScrollBar>().FirstOrDefault();
-            var scroll = vertical?.Value ?? 0;
-            _table.Clear();
-            var root = _table.CreateItem();
-            var total = _table.CreateItem(root);
-            total.CustomMinimumHeight = 34;
-            total.SetText(0, "TOTAL  ·  " + rows.Length + " relics");
-            for (var i = 0; i <= Columns.Length; i++)
-            {
-                total.SetCustomColor(i, new Color("e4d3a9"));
-                total.SetCustomBgColor(i, new Color("263536"));
-                if (i > 0)
-                {
-                    var measuredNet = Columns[i - 1].Title == "Net gold" && rows.Any(r => HasGold(r.Totals));
-                    total.SetText(i, Format(rows.Sum(r => Columns[i - 1].Value(r.Totals)), measuredNet));
-                    total.SetTextAlignment(i, HorizontalAlignment.Right);
-                    total.SetTooltipText(i, Columns[i - 1].Tooltip);
-                }
-            }
-            foreach (var relic in rows)
-            {
-                var item = _table.CreateItem(root);
-                item.CustomMinimumHeight = 31;
-                var ownerSuffix = owners.Length > 1 && _ownerId.Length == 0 ? "  ·  P" + (Array.IndexOf(owners, relic.Source.OwnerId) + 1) : "";
-                item.SetText(0, relic.Source.DisplayName + ownerSuffix);
-                item.SetTooltipText(0, relic.Source.RelicId + "\nOwner: " + relic.Source.OwnerId);
-                for (var i = 0; i < Columns.Length; i++)
-                {
-                    var amount = Columns[i].Value(relic.Totals);
-                    var measuredNet = Columns[i].Title == "Net gold" && HasGold(relic.Totals);
-                    item.SetText(i + 1, Format(amount, measuredNet));
-                    item.SetTextAlignment(i + 1, HorizontalAlignment.Right);
-                    item.SetTooltipText(i + 1, Columns[i].Tooltip);
-                    item.SetCustomColor(i + 1, amount == 0 && !measuredNet ? new Color("64717d")
-                        : amount < 0 ? new Color("ffab96") : measuredNet ? new Color("ffda89") : new Color("e6ecec"));
-                }
-            }
-            if (vertical != null) vertical.Value = scroll;
             _summary.Text = fightScope == null
-                ? $"Whole run  ·  {snapshot.Fights.Count} fights recorded  ·  includes effects between fights"
+                ? "Whole run  ·  " + RunReportView.Count(snapshot.Fights.Count, "fight") + " recorded  ·  includes effects between fights"
                 : fightScope.Label + (fightScope.Completed ? "  ·  completed" : "  ·  live");
         }
         catch (Exception ex)
         {
             _status.Text = "Relic Ledger display: " + ex.Message;
+            Tracker.Log(_status.Text);
         }
+    }
+
+    private static void RenderTable(RelicSnapshot[] rows, string[] owners)
+    {
+        var table = _table!;
+        bool efficiency = _page == Page.Efficiency;
+        int count = efficiency ? Uses.Length : Columns.Length;
+        var uses = rows.ToDictionary(r => r.Source.Key, r => ResourceUse.For(r.Totals, r.Source.RelicId));
+        var combined = ResourceUse.Combine(uses.Values);
+        decimal? Get(RelicSnapshot r, int index) => efficiency ? Uses[index].Value(uses[r.Source.Key]) : Columns[index].Value(r.Totals);
+        string Title(int i) => i == 0 ? "Relic" : efficiency ? Uses[i-1].Title : Columns[i-1].Title;
+        string Tip(int i) => efficiency ? Uses[i].Tooltip : Columns[i].Tooltip;
+        string Cell(decimal? value, int i, bool goldActivity)
+        {
+            if (!value.HasValue) return "–";
+            if (efficiency && Uses[i].Percent) return ResourceUse.Percent(value);
+            return Format(value.Value, efficiency || i == Columns.Length - 1 && goldActivity);
+        }
+
+        IOrderedEnumerable<RelicSnapshot> ordered;
+        if (_sort == 0) ordered = _ascending ? rows.OrderBy(r => r.Source.DisplayName)
+            : rows.OrderByDescending(r => r.Source.DisplayName);
+        else if (_sort > 0 && _sort <= count)
+        {
+            var withValue = rows.OrderBy(r => !Get(r, _sort - 1).HasValue);
+            ordered = _ascending ? withValue.ThenBy(r => Get(r, _sort - 1))
+                : withValue.ThenByDescending(r => Get(r, _sort - 1));
+        }
+        else if (efficiency) ordered = rows.OrderByDescending(r => uses[r.Source.Key].Spent)
+            .ThenByDescending(r => uses[r.Source.Key].Block + uses[r.Source.Key].Offered);
+        else ordered = rows.OrderByDescending(r => r.Totals.Damage + r.Totals.BonusDamage + r.Totals.HealthSaved + r.Totals.Healing);
+
+        var vertical = table.GetChildren(true).OfType<VScrollBar>().FirstOrDefault();
+        var scroll = vertical?.Value ?? 0;
+        table.Clear();
+        if (table.Columns != count + 1) table.Columns = count + 1;
+        for (var i = 0; i <= count; i++)
+        {
+            var name = Title(i);
+            table.SetColumnTitle(i, name + (_sort != i ? "" : _ascending ? " ▲" : " ▼"));
+            if (i == 0) continue;
+            table.SetColumnCustomMinimumWidth(i, (name.Length switch
+            {
+                >= 11 => 122, >= 9 => 109, >= 8 => 98, _ => 85
+            }) + (_sort == i ? 19 : 0));
+            table.SetColumnTitleAlignment(i, HorizontalAlignment.Right);
+            table.SetColumnExpand(i, false);
+        }
+
+        var root = table.CreateItem();
+        var total = table.CreateItem(root);
+        total.CustomMinimumHeight = 34;
+        total.SetText(0, "TOTAL  ·  " + RunReportView.Count(rows.Length, "relic"));
+        for (var i = 0; i <= count; i++)
+        {
+            total.SetCustomColor(i, new Color("e4d3a9"));
+            total.SetCustomBgColor(i, new Color("263536"));
+            if (i == 0) continue;
+            var value = efficiency ? Uses[i-1].Value(combined) : rows.Sum(r => Columns[i-1].Value(r.Totals));
+            total.SetText(i, Cell(value, i-1, rows.Any(r => HasGold(r.Totals))));
+            total.SetTextAlignment(i, HorizontalAlignment.Right);
+            total.SetTooltipText(i, Tip(i-1));
+        }
+        foreach (var relic in ordered.ThenBy(r => r.Source.DisplayName))
+        {
+            var item = table.CreateItem(root);
+            item.CustomMinimumHeight = 31;
+            var ownerSuffix = owners.Length > 1 && _ownerId.Length == 0 ? "  ·  P" + (Array.IndexOf(owners, relic.Source.OwnerId) + 1) : "";
+            item.SetText(0, relic.Source.DisplayName + ownerSuffix);
+            item.SetTooltipText(0, relic.Source.RelicId + "\nOwner: " + relic.Source.OwnerId);
+            for (var i = 0; i < count; i++)
+            {
+                var amount = Get(relic, i);
+                var value = Cell(amount, i, HasGold(relic.Totals));
+                item.SetText(i + 1, value);
+                item.SetTextAlignment(i + 1, HorizontalAlignment.Right);
+                item.SetTooltipText(i + 1, Tip(i));
+                var color = value == "–" ? "64717d" : amount < 0 ? "ffab96"
+                    : efficiency && Uses[i].Percent ? "94e5d2" : i == count - 1 ? "ffda89" : "e6ecec";
+                item.SetCustomColor(i + 1, new Color(color));
+            }
+        }
+        if (vertical != null) vertical.Value = scroll;
     }
 
     private static bool HasGold(MetricTotals t) => t.GoldGained != 0 || t.GoldSaved != 0 || t.GoldLost != 0;

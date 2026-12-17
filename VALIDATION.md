@@ -6,6 +6,25 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 On December 17, 2026, an offline test profile ran the actual Windows game with a 1280×720 viewport. The test loaded a copy of the installed v0.1.1 DLL and then the v0.1.2 release candidate. A separate test mod drove the game commands, read game state directly and captured the F8 table. The test mod is excluded from the release.
 
+### Run reports and efficiency in v0.5.0
+
+An isolated Windows client ran the Ironclad with seed `LEDGER42`. The test drove the game's victory, defeat and abandonment paths in separate sessions. It triggered the endings deliberately to check the report without playing a full campaign.
+
+| Measurement | Two fights, victory | Three fights, defeat |
+| --- | ---: | ---: |
+| Anchor block absorbed | 17 of 20 (85%) | 17 of 30 (56.7%) |
+| Unused block | 3 | 13 |
+| Burning Blood healing | 5 of 12 (41.7%) | 5 of 12 (41.7%) |
+| Overhealing | 7 | 7 |
+| Bag of Preparation draws | 4 | 6 |
+| Bronze Scales damage | 9 | 9 |
+| Vajra bonus damage | 3 | 3 |
+| Net gold | 483 | 480 |
+
+The last fight counted in the defeat report. Membership Card cost 189 at checkout and saved 121 across three later purchases. Its inspection panel and the report showed 64% paid back and a balance of −68. The test switched the sort order of **Paid back** twice and followed the damage highlight to the Fuzzy Wurm Crawler on floor 3, where Bronze Scales dealt 6.
+
+The client reopened a previous victory from the defeat screen after a restart. Abandoning a run created a distinct **Abandoned** result. Ordinary checkpoints and replays did not create reports. The release DLL and manifest matched the tested files and Steam installation by SHA-256.
+
 ### Gold in v0.4.0
 
 Two controlled offline sessions exercised real wallet changes, a combat, and checkout in the game's merchant room. In the final session all **116 gold values** for 17 run rows and 12 fight rows agreed between the expected results, the live F8 table and the saved JSON report. The first session used Membership Card alone. The second stacked it with The Courier.
@@ -77,7 +96,7 @@ These were controlled single-player tests. A full campaign, co-op, additional re
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **201 assertions across 15 scenarios**, including the two-row hover limit, all 14 metrics in the details view, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **223 assertions across 17 scenarios**, including weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.
 - Real managed creature damage, healing and block methods retained their results. Dry-run mutations, overkill, overhealing and original exceptions behaved correctly.

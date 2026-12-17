@@ -174,7 +174,7 @@ public static class RelicHover
 
         const string gold = "ffda89", teal = "96ebdf", white = "f3ede0";
         var rows = (full ? stats.Details(entry) : stats.Highlights(entry)).ToArray();
-        if (rows.Length == 0)
+        if (rows.Length == 0 && (!full || stats.Run.PurchasePrice == 0 && stats.Run.HealingOffered == 0))
         {
             Cell("No tracked effects yet", "c7cfce", size: 18);
             return grid;
@@ -192,6 +192,30 @@ public static class RelicHover
             } : label, white);
             if (stats.Fight is { } fight) Cell(RelicBreakdown.Format(fight.Get(metric)), teal, true);
             Cell(RelicBreakdown.Format(stats.Run.Get(metric)), gold, true);
+        }
+        if (full)
+        {
+            var run = ResourceUse.For(stats.Run, entry);
+            var fightUse = stats.Fight == null ? default : ResourceUse.For(stats.Fight, entry);
+            void Extra(string name, string combat, string total)
+            {
+                Cell(name, white);
+                if (stats.Fight != null) Cell(combat, teal, true);
+                Cell(total, gold, true);
+            }
+            if (run.Block > 0)
+                Extra("Block used", ResourceUse.Percent(fightUse.BlockPercent), ResourceUse.Percent(run.BlockPercent));
+            if (run.Offered > 0)
+            {
+                Extra("Overheal", RelicBreakdown.Format(fightUse.Overheal), RelicBreakdown.Format(run.Overheal));
+                Extra("Heal used", ResourceUse.Percent(fightUse.HealPercent), ResourceUse.Percent(run.HealPercent));
+            }
+            if (run.Spent > 0) Extra("Price paid", "–", RelicBreakdown.Format(run.Spent));
+            if (run.Profit is { } profit)
+            {
+                Extra("Paid back", "–", ResourceUse.Percent(run.Payback));
+                Extra("After cost", "–", RelicBreakdown.Format(profit));
+            }
         }
         return grid;
     }

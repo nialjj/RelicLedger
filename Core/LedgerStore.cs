@@ -13,6 +13,9 @@ public static class LedgerStore
         => SaveSnapshot(path, ledger.Snapshot());
 
     internal static void SaveSnapshot(string path, LedgerSnapshot snapshot)
+        => Write(path, snapshot);
+
+    internal static void Write<T>(string path, T snapshot)
     {
         var fullPath = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);

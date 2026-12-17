@@ -27,7 +27,9 @@ public static class Program
         NumericDamageAttribution();
         MergedPowerProvenance();
         _assertions += AttributionCases.Run();
-        Console.WriteLine($"PASS: {_assertions} assertions across 15 relic ledger scenarios.");
+        ReportHighlights();
+        EfficiencyAndPayback();
+        Console.WriteLine($"PASS: {_assertions} assertions across 17 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -134,8 +136,58 @@ public static class Program
             CardsDrawn = 3, Healing = 2, Energy = 1, GoldGained = 5, GoldSaved = 3, GoldLost = 8
         });
         Equal(2, mixed.Highlights("MIXED").Count(), "hover never exceeds two rows");
-        Equal(true, mixed.Details("MIXED").Select(x => x.Metric).OrderBy(m => m).SequenceEqual(Enum.GetValues<Metric>()),
+        Equal(true, mixed.Details("MIXED").Select(x => x.Metric).OrderBy(m => m).SequenceEqual(
+            Enum.GetValues<Metric>().Where(m => m is not (Metric.PurchasePrice or Metric.HealingMeasured or Metric.HealingOffered))),
             "inspect includes every measured effect exactly once");
+    }
+
+    private static void ReportHighlights()
+    {
+        var ledger = new Ledger("report");
+        ledger.Record(Relic, Metric.GoldSaved, 60);
+        ledger.Record(Other, Metric.GoldLost, 4);
+        ledger.BeginFight("first", "First fight");
+        ledger.Record(Relic, Metric.Damage, 7);
+        ledger.Record(Other, Metric.Damage, 7);
+        ledger.EndFight();
+        ledger.BeginFight("second", "Second fight");
+        ledger.Record(Other, Metric.CardsDrawn, 2);
+        var report = RunAnalysis.Highlights(ledger.Snapshot());
+        var gold = report.Single(h => h.Metric == Metric.NetGold);
+        Equal(56, gold.Total, "outside gold included once");
+        Equal(null, gold.FightId, "shop does not create peak combat");
+        var hits = report.Single(h => h.Metric == Metric.Damage);
+        Equal(14, hits.FightTotal, "peak includes both players");
+        Equal(true, hits.Leader.Contains("tied"), "tie shown");
+        Equal("", report.Single(h => h.Metric == Metric.Healing).Leader, "no empty award");
+        Equal(null, report.Single(h => h.Metric == Metric.CardsDrawn).FightId, "unfinished fight not a peak");
+        ledger.EndFight();
+        var solo = RunAnalysis.Highlights(ledger.Snapshot(), Other.OwnerId);
+        Equal("second", solo.Single(h => h.Metric == Metric.CardsDrawn).FightId, "opens the right encounter");
+        Equal(7, solo.Single(h => h.Metric == Metric.Damage).Total, "filter recap by owner");
+        Equal(-4, solo.Single(h => h.Metric == Metric.NetGold).Total, "negative net preserved");
+    }
+
+    private static void EfficiencyAndPayback()
+    {
+        var paid = ResourceUse.For(new MetricTotals { PurchasePrice = 150, GoldSaved = 237 }, "RELIC.MEMBERSHIP_CARD");
+        Equal(87m, paid.Profit, "earned after price");
+        Equal(158m, paid.Payback, "payback relative to purchase");
+        var unused = ResourceUse.For(new MetricTotals { PurchasePrice = 100 }, "THE_COURIER");
+        Equal(-100m, unused.Profit, "no purchases yet");
+        var block = ResourceUse.For(new MetricTotals { PurchasePrice = 100, BlockGained = 10, HealthSaved = 7 }, "ANCHOR");
+        Equal(null, block.Profit, "no invented cash value for defence");
+        Equal(70m, block.BlockPercent, "block efficiency");
+        Equal(3, block.Unused, "remaining block");
+        var heal = ResourceUse.For(new MetricTotals { Healing = 25, HealingOffered = 6, HealingMeasured = 3 }, "BURNING_BLOOD");
+        Equal(50m, heal.HealPercent, "legacy healing excluded from rate");
+        Equal(3, heal.Overheal, "overhealing");
+        Equal(null, heal.BlockPercent, "no block denominator");
+        var all = ResourceUse.Combine(new[] { paid, unused, block, heal });
+        Equal(350, all.Spent, "all relic purchases");
+        Equal(250, all.Investment, "cost of gold-producing relics only");
+        Equal(94.8m, all.Payback, "weighted payback");
+        Equal(-13m, all.Profit, "net return");
     }
 
     private static void GoldAccounting()
