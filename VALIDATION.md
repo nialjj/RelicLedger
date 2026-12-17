@@ -6,6 +6,26 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 On December 17, 2026, an offline test profile ran the actual Windows game with a 1280×720 viewport. The test loaded a copy of the installed v0.1.1 DLL and then the v0.1.2 release candidate. A separate test mod drove the game commands, read game state directly and captured the F8 table. The test mod is excluded from the release.
 
+### Gold in v0.4.0
+
+Two controlled offline sessions exercised real wallet changes, a combat, and checkout in the game's merchant room. In the final session all **116 gold values** for 17 run rows and 12 fight rows agreed between the expected results, the live F8 table and the saved JSON report. The first session used Membership Card alone. The second stacked it with The Courier.
+
+| Purchase | Before relics | With Membership Card | Paid with both | Membership Card saved | The Courier saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Card already on sale | 39 | 19 | 15 | 20 | 4 |
+| Potion | 51 | 25 | 20 | 26 | 5 |
+| Regular card | 149 | 74 | 59 | 75 | 15 |
+| **Total** | **239** | **118** | **94** | **121** | **24** |
+
+The game rejected a fourth purchase with an empty wallet. Neither that attempt nor 25 rounds of price checks earned savings. Hover and the inspection menu showed Membership Card's 121 saved. The Courier showed 24.
+
+- The fight gained 12 gold from Maw Bank and spent 3 on Seal of Gold. Its net stayed at 9 after the shop visit.
+- Amethyst Aubergine's reward added 0 when generated and 15 when claimed after combat.
+- Signet Ring and Bowler Hat split a wallet increase of 1,110 into 888 and 222. A separate ordinary 20-gold award gave Bowler Hat 5. Ectoplasm blocked a later modified award of 25. Bowler Hat received no extra credit on the blocked award.
+- Old Coin and Golden Pearl paid 300 and 150. Silken Tress removed the 106 then in the wallet. The run recorded 1,604 gained, 145 saved and 134 lost for a net benefit of 1,615.
+
+Managed checks also cover canceled and stale transactions, restocking, stacked rounding, price increases, partial debits, theft and recovery, nested wallet changes, zero net gold and loading older checkpoints.
+
 ### Hover and inspection menu in v0.3.0
 
 The beta client passed 13 hover checks and 9 inspection checks across eight relics. The test clicked inventory icons, used both arrows, closed the menu, and reopened it during and after combat. Anchor showed only HP saved and block gained on hover. Clicking revealed triggers as well. The right arrow switched to Vajra with 2 bonus damage this fight, 3 for the run, and separate power and trigger rows. The left arrow returned to Anchor without leaving a duplicate panel.
@@ -57,7 +77,7 @@ These were controlled single-player tests. A full campaign, co-op, additional re
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **167 assertions across 12 scenarios**, including the two-row hover limit, all ten metrics in the details view, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **201 assertions across 15 scenarios**, including the two-row hover limit, all 14 metrics in the details view, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.
 - Real managed creature damage, healing and block methods retained their results. Dry-run mutations, overkill, overhealing and original exceptions behaved correctly.

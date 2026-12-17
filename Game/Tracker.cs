@@ -35,6 +35,7 @@ public static class Tracker
     private static bool _replay;
     private static CombatRoom? _activeRoom;
     private static bool _installed;
+    private static bool _pendingGoldReport;
     private static string? _storageDirectory;
     private static readonly Dictionary<Player, Action<RelicModel>> RelicSubscriptions = new();
     private static readonly HashSet<string> LoggedErrors = new(StringComparer.Ordinal);
@@ -198,7 +199,23 @@ public static class Tracker
     public static void Record(RelicSource? source, Metric metric, decimal amount)
     {
         if (source == null || amount <= 0) return;
-        Guard("record " + metric, () => { lock (Gate) Current?.Record(source, metric, amount); });
+        Guard("record " + metric, () =>
+        {
+            lock (Gate)
+            {
+                if (Current == null) return;
+                Current.Record(source, metric, amount);
+                if (metric is Metric.GoldGained or Metric.GoldSaved or Metric.GoldLost) _pendingGoldReport = true;
+            }
+        });
+    }
+
+    // Shop purchases and out-of-combat awards can happen after the last room
+    // save. Coalesce their several contributions on the existing UI timer.
+    internal static void FlushGoldReport()
+    {
+        lock (Gate)
+            if (_pendingGoldReport) Save();
     }
 
     private static void OnCombatSetUp(CombatState combat)
@@ -251,6 +268,7 @@ public static class Tracker
             lock (Gate)
             {
                 if (Current == null) return;
+                _pendingGoldReport = false;
                 LedgerStore.Save(ReportPath(Current.RunId), Current);
             }
         });

@@ -15,6 +15,9 @@ public static class Program
         OutsideCombatAndFightTotals();
         HoverBreakdown();
         HoverAndInspectSelection();
+        GoldAccounting();
+        GoldDisplay();
+        GoldPersistence();
         BlockAttribution();
         ResumeAndRunIdentity();
         Persistence();
@@ -24,7 +27,7 @@ public static class Program
         NumericDamageAttribution();
         MergedPowerProvenance();
         _assertions += AttributionCases.Run();
-        Console.WriteLine($"PASS: {_assertions} assertions across 12 relic ledger scenarios.");
+        Console.WriteLine($"PASS: {_assertions} assertions across 15 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -128,11 +131,102 @@ public static class Program
         var mixed = Read(effects with
         {
             Damage = 1, BonusDamage = 2, BlockGained = 3, HealthSaved = 2, DamageReduced = 1,
-            CardsDrawn = 3, Healing = 2, Energy = 1
+            CardsDrawn = 3, Healing = 2, Energy = 1, GoldGained = 5, GoldSaved = 3, GoldLost = 8
         });
         Equal(2, mixed.Highlights("MIXED").Count(), "hover never exceeds two rows");
         Equal(true, mixed.Details("MIXED").Select(x => x.Metric).OrderBy(m => m).SequenceEqual(Enum.GetValues<Metric>()),
             "inspect includes every measured effect exactly once");
+    }
+
+    private static void GoldAccounting()
+    {
+        var ledger = new Ledger("gold");
+        var relic = new RelicSource("player-1", "ECONOMY", "Economy");
+        var ally = relic with { OwnerId = "player-2" };
+        RelicBreakdown Read() => ledger.ReadRelic(relic.OwnerId, relic.RelicId)!.Value;
+        Throws<ArgumentOutOfRangeException>(() => ledger.Record(relic, Metric.NetGold, 5), "net cannot be recorded");
+        Throws<ArgumentOutOfRangeException>(() => ledger.Record(relic, Metric.GoldLost, -5), "loss is a magnitude");
+        Equal(0, ledger.Snapshot().Relics.Count, "invalid gold inputs do not create a relic");
+        ledger.Record(relic, Metric.GoldGained, 20);
+        ledger.Record(relic, Metric.GoldSaved, 8);
+        Equal(null, Read().Fight, "a shop purchase does not create a fight");
+        Equal(28, Read().Run.NetGold, "savings add to gold benefit");
+        ledger.BeginFight("f1", "First");
+        ledger.Record(relic, Metric.GoldLost, 12);
+        ledger.Record(ally, Metric.GoldGained, 30);
+        var first = Read();
+        Equal(-12, first.Fight!.NetGold, "combat can cost gold");
+        Equal(16, first.Run.NetGold, "costs reduce the balance");
+        Equal(30, Row(ledger.Snapshot(), ally).NetGold, "owner balances are independent");
+        ledger.EndFight();
+        ledger.Record(relic, Metric.GoldSaved, 5);
+        Equal(-12, Read().Fight!.NetGold, "between-fight discount leaves the last fight intact");
+        Equal(13, Read().Run.Get(Metric.GoldSaved), "discounts accumulate");
+        ledger.BeginFight("f2", "Second");
+        ledger.RegisterForFight(relic);
+        Equal(0, Read().Fight!.NetGold, "new encounter starts with no gold benefit");
+        ledger.Record(relic, Metric.GoldGained, 4);
+        ledger.Record(relic, Metric.GoldLost, 25);
+        Equal(-21, Read().Fight!.Get(Metric.NetGold), "gain and loss in one fight");
+        Equal(24, Read().Run.Get(Metric.GoldGained), "gold gained excludes savings");
+        Equal(37, Read().Run.Get(Metric.GoldLost), "gold lost is unsigned");
+        Equal(0, Read().Run.NetGold, "opposite effects cancel");
+        Equal(16, first.Run.NetGold, "the first snapshot remains unchanged");
+    }
+
+    private static void GoldDisplay()
+    {
+        RelicBreakdown Read(MetricTotals totals) => new(totals, new MetricTotals(), true);
+        var empty = Read(new MetricTotals());
+        Equal(Metric.GoldSaved, empty.Highlights("MEMBERSHIP_CARD").Single().Metric, "no purchases yet");
+        Equal(Metric.GoldGained, empty.Highlights("MAW_BANK").Single().Metric, "no deposits yet");
+        Equal(Metric.GoldLost, empty.Highlights("ECTOPLASM").Single().Metric, "no income prevented yet");
+        var shop = Read(new MetricTotals { GoldSaved = 50, Activations = 1 });
+        Equal(Metric.GoldSaved, shop.Highlights("THE_COURIER").Single().Metric, "single discount is not duplicated");
+        Equal(true, shop.Details("THE_COURIER").Select(x => x.Metric).SequenceEqual(
+            new[] { Metric.GoldSaved, Metric.NetGold, Metric.Activations }), "inspection includes savings and net");
+        var seal = Read(new MetricTotals { Energy = 2, GoldLost = 10, Activations = 2 });
+        Equal(true, seal.Highlights("SEAL_OF_GOLD").Select(x => x.Metric).SequenceEqual(
+            new[] { Metric.Energy, Metric.GoldLost }), "energy and its gold cost share hover");
+        var mixed = Read(new MetricTotals { GoldGained = 10, GoldSaved = 15, GoldLost = 25 });
+        Equal(Metric.NetGold, mixed.Highlights("MIXED").Single().Metric, "mixed flows summarize to net");
+        Equal(true, mixed.Details("MIXED").Select(x => x.Metric).SequenceEqual(
+            new[] { Metric.GoldGained, Metric.GoldSaved, Metric.GoldLost, Metric.NetGold }), "zero net remains visible");
+        Equal("-10", RelicBreakdown.Format(seal.Run.NetGold), "negative balance includes its sign");
+        Equal(">-0.01", RelicBreakdown.Format(-0.001m), "small negative contribution stays visible");
+    }
+
+    private static void GoldPersistence()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "relic-gold-" + Guid.NewGuid().ToString("N") + ".json");
+        try
+        {
+            File.WriteAllText(path, """
+                {"SchemaVersion":1,"RunId":"legacy","StartedUtc":"2026-12-01T00:00:00Z",
+                 "Relics":[{"Source":{"OwnerId":"player-1","RelicId":"BRONZE_SCALES","DisplayName":"Bronze Scales"},
+                 "Totals":{"Damage":9}}],"Fights":[],"Block":[]}
+                """);
+            var ledger = LedgerStore.Load(path)!;
+            Equal(9, Row(ledger.Snapshot(), Relic).Damage, "legacy data survives upgrade");
+            Equal(0, Row(ledger.Snapshot(), Relic).NetGold, "legacy totals default to zero gold");
+            ledger.Record(Relic, Metric.GoldGained, 3);
+            ledger.Record(Relic, Metric.GoldSaved, 5);
+            ledger.BeginFight("f1", "Gold checkpoint");
+            ledger.Record(Relic, Metric.GoldLost, 10);
+            LedgerStore.Save(path, ledger);
+            var restored = LedgerStore.Load(path)!;
+            Equal(Row(ledger.Snapshot(), Relic), Row(restored.Snapshot(), Relic), "all gold components persist");
+            Equal(-2, Row(restored.Snapshot(), Relic).NetGold, "negative net survives reload");
+            Equal(-10, restored.Snapshot().Fights.Single().Relics.Single().Totals.NetGold, "fight loss survives reload");
+            var snapshot = restored.Snapshot();
+            foreach (var metric in new[] { Metric.GoldGained, Metric.GoldSaved, Metric.GoldLost })
+            {
+                var negative = new MetricTotals().Add(metric, -1);
+                Throws<InvalidDataException>(() => Ledger.Restore(snapshot with
+                    { Relics = new[] { new RelicSnapshot(Relic, negative) } }), "negative component rejected " + metric);
+            }
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
     }
 
     private static void BlockAttribution()

@@ -1,8 +1,8 @@
 # Relic Ledger
 
-Relic Ledger **v0.3.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click a relic for its complete breakdown, or press **F8** for the full run and individual fights.
+Relic Ledger **v0.4.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**, including gold gained, saved and lost. Hover for highlights, click a relic for its complete breakdown, or press **F8** for the full run and individual fights.
 
-[Download v0.3.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.3.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+[Download v0.4.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.4.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
 
 ## Reading relic stats
 
@@ -15,7 +15,7 @@ Relic Ledger **v0.3.0** tracks relic effects in Slay the Spire 2 **public beta v
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.3.0.zip`.
+2. Extract `RelicLedger-v0.4.0.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
 5. Start or continue a run. Hover over an owned relic, click it, or press **F8**.
@@ -36,8 +36,20 @@ The installer discovers Steam libraries and copies only this mod's DLL and manif
 | Energy | Energy actually gained directly from relic effects. |
 | Triggers | Relic flashes. A flash can occur without a measurable benefit. |
 | Powers | Positive power stacks granted by a relic. |
+| Gold gained | Actual relic payouts and extra coins awarded by Bowler Hat. |
+| Gold saved | Shop discounts on completed purchases, measured from the price after any ordinary sale. |
+| Gold lost | Costs such as Seal of Gold and Silken Tress, plus income denied by Ectoplasm. |
+| Net gold | Gold gained + gold saved − gold lost. This measures relic benefit and can be negative. |
 
 Every owned relic has a row, including relics with no measured effect. Choose **Whole run** or a specific fight, filter by player in co-op, or search by relic name. Whole-run totals also include observed effects between fights. Duplicate copies of the same relic type are grouped for each owner.
+
+## Gold accounting
+
+Hover over Membership Card or The Courier to see the gold it saved. Click to see the net benefit. If both discount a 51-gold potion, Membership Card can bring the price to 25 and The Courier to 20. They earn 26 and 5 gold saved respectively. The game determines the order. Repeat price checks, failed purchases and regular spending add nothing.
+
+Only gold that reaches the wallet counts as gained. When Bowler Hat boosts a relic payout, the original relic gets its base amount and the hat gets the extra coins. If Ectoplasm stops the payment, it shows **Gold blocked** for the amount it rejected at its step in the calculation. This is included in **Gold lost** in F8. The prevented payment earns no gain.
+
+Combat effects count toward the active fight and run. Purchases and rewards collected outside combat affect the run only. Amethyst Aubergine earns credit when you claim its separate reward. A reload that replaces the pending reward object can lose that attribution. Older checkpoints load with zero gold measurements, and tracking starts when this version is enabled.
 
 ## Attribution limits
 
@@ -45,7 +57,7 @@ The ledger measures observed effects. HP saved uses first-in, first-out block al
 
 The Boot gets credit for the extra HP removed after block. Paper Phrog and Paper Krane get credit for their change to Vulnerable or Weak. The ordinary power effect stays with its own source.
 
-Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned; additive Strength/Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, shop savings, RNG changes, future value of cards drawn, orb attribution, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes; other mods' custom callbacks are not automatically covered.
+Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned. Additive Strength and Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, RNG changes, future value of cards drawn, orb attribution, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes. Other mods' custom callbacks are not automatically covered.
 
 Enabling the mod halfway through a run cannot reconstruct earlier effects. This version displays the current/last run in its own panel; archived runs are saved as JSON and are not integrated into the game's Run History screen.
 
@@ -60,7 +72,7 @@ The mod writes separate files under:
   metadata.json
 ```
 
-The actual root follows Godot's `user://` directory. Reports are saved at turn/room/fight/run boundaries and by **Save report**. Continuing a run restores its checkpoint, so retrying a fight after quitting does not keep statistics from the abandoned attempt. A saved finished-combat reward screen closes the fight in the checkpoint. The mod does not alter the game's save schema or combat results.
+The actual root follows Godot's `user://` directory. Reports are saved at turn/room/fight/run boundaries, after changes to relic gold totals and by **Save report**. Continuing a run restores its checkpoint, so retrying a fight after quitting does not keep statistics from the abandoned attempt. A saved finished-combat reward screen closes the fight in the checkpoint. The mod does not alter the game's save schema or combat results.
 
 Replays use separate statistics. In co-op, guests can see live totals, but only the host writes game saves. A guest reconnect may lose earlier statistics.
 

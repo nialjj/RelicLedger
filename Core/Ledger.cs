@@ -9,7 +9,8 @@ namespace RelicLedger.Core;
 public enum Metric
 {
     Damage, CardsDrawn, Healing, BlockGained, HealthSaved, Energy,
-    Activations, PowersApplied, BonusDamage, DamageReduced
+    Activations, PowersApplied, BonusDamage, DamageReduced,
+    GoldGained, GoldSaved, GoldLost, NetGold
 }
 
 /// <summary>An owner's relic type. Duplicate copies of the same relic are grouped.</summary>
@@ -32,6 +33,13 @@ public sealed record MetricTotals
     public decimal PowersApplied { get; init; }
     public decimal BonusDamage { get; init; }
     public decimal DamageReduced { get; init; }
+    public decimal GoldGained { get; init; }
+    public decimal GoldSaved { get; init; }
+    public decimal GoldLost { get; init; }
+
+    // Include the balance in reports but always recompute it from the three
+    // components, including when loading checkpoints from before gold tracking.
+    public decimal NetGold => GoldGained + GoldSaved - GoldLost;
 
     public decimal Get(Metric metric) => metric switch
     {
@@ -45,6 +53,10 @@ public sealed record MetricTotals
         Metric.PowersApplied => PowersApplied,
         Metric.BonusDamage => BonusDamage,
         Metric.DamageReduced => DamageReduced,
+        Metric.GoldGained => GoldGained,
+        Metric.GoldSaved => GoldSaved,
+        Metric.GoldLost => GoldLost,
+        Metric.NetGold => NetGold,
         _ => throw new ArgumentOutOfRangeException(nameof(metric))
     };
 
@@ -60,6 +72,9 @@ public sealed record MetricTotals
         Metric.PowersApplied => this with { PowersApplied = PowersApplied + amount },
         Metric.BonusDamage => this with { BonusDamage = BonusDamage + amount },
         Metric.DamageReduced => this with { DamageReduced = DamageReduced + amount },
+        Metric.GoldGained => this with { GoldGained = GoldGained + amount },
+        Metric.GoldSaved => this with { GoldSaved = GoldSaved + amount },
+        Metric.GoldLost => this with { GoldLost = GoldLost + amount },
         _ => throw new ArgumentOutOfRangeException(nameof(metric))
     };
 }
@@ -173,7 +188,8 @@ public sealed class Ledger
     {
         ValidateSource(source);
         Nonnegative(amount);
-        if (!Enum.IsDefined(typeof(Metric), metric)) throw new ArgumentOutOfRangeException(nameof(metric));
+        if (metric == Metric.NetGold || !Enum.IsDefined(typeof(Metric), metric))
+            throw new ArgumentOutOfRangeException(nameof(metric), "Only individual effect amounts can be recorded.");
         lock (_gate)
         {
             RegisterLocked(source);
@@ -402,7 +418,8 @@ public sealed class Ledger
         try { ValidateSource(row.Source); }
         catch (ArgumentException ex) { throw new InvalidDataException("Invalid relic source.", ex); }
         foreach (Metric metric in Enum.GetValues(typeof(Metric)))
-            if (row.Totals.Get(metric) < 0) throw new InvalidDataException("Negative relic statistics.");
+            if (metric != Metric.NetGold && row.Totals.Get(metric) < 0)
+                throw new InvalidDataException("Negative relic statistics.");
     }
 
     private static void ValidateSource(RelicSource source)

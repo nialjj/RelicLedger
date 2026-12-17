@@ -165,6 +165,8 @@ public static partial class IntegrationSmoke
             // process's diagnostics to the console before invoking installation.
             harmony.Patch(AccessTools.Method(typeof(Tracker), "Log"), prefix: new HarmonyMethod(typeof(IntegrationSmoke), "ConsoleLog"));
             EventPatches.Install(harmony);
+            WalletGold.Install(harmony);
+            MerchantGold.Install(harmony);
             Tracker.Install(harmony);
             RelicHover.Install(harmony);
             Check(harmony.GetPatchedMethods().Any(method =>
@@ -226,6 +228,8 @@ public static partial class IntegrationSmoke
             NumericObservers(ledger, source, enemy, ally);
             DrawCases(ledger, source, ally.Player!);
             ExtraDamageCases(ledger, source, enemy, ally);
+            MerchantCases();
+            WalletCases();
             CheckpointCases.Run();
             Console.WriteLine($"PASS: {scopes} model scopes installed; all event patches/transpilers installed; four hook results preserved; real HP/heal/block/dry-run/exception observers validated; async power/mixed-stack checks passed; numeric bonus damage, preview exclusion, bonus block and duplicate reducer regressions passed.");
         }

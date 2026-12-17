@@ -3,8 +3,8 @@ using System.Reflection;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 namespace RelicLedger.Game;
 
@@ -17,6 +17,8 @@ public static class ModEntry
         try
         {
             EventPatches.Install(harmony);
+            WalletGold.Install(harmony);
+            MerchantGold.Install(harmony);
             var scopes = EffectScopes.Install(harmony);
             Tracker.Install(harmony);
             LedgerOverlay.Install();

@@ -38,7 +38,11 @@ public static class LedgerOverlay
         ("Reduced", "Incoming damage removed at observed multiplier and HP-loss stages. Some of it could have been blocked.", x => x.DamageReduced),
         ("Energy", "Energy actually gained from relic effects.", x => x.Energy),
         ("Triggers", "Observed relic activations. A trigger does not always produce a measurable effect.", x => x.Activations),
-        ("Powers", "Power stacks applied by relics. Later indirect value is not assumed.", x => x.PowersApplied)
+        ("Powers", "Power stacks applied by relics. Later indirect value is not assumed.", x => x.PowersApplied),
+        ("Gold gained", "Relic payouts and extra gold that reached the wallet.", x => x.GoldGained),
+        ("Gold saved", "Discounts on completed shop purchases, after any shop sale.", x => x.GoldSaved),
+        ("Gold lost", "Relic costs and gold denied by Ectoplasm. Excludes regular purchases.", x => x.GoldLost),
+        ("Net gold", "Gold gained plus discounts, minus relic costs and blocked gold.", x => x.NetGold)
     };
 
     public static void Install()
@@ -164,14 +168,17 @@ public static class LedgerOverlay
         for (var i = 0; i < Columns.Length; i++)
         {
             _table.SetColumnTitle(i + 1, Columns[i].Title);
-            _table.SetColumnCustomMinimumWidth(i + 1, 85);
+            _table.SetColumnCustomMinimumWidth(i + 1, Columns[i].Title.Length switch
+            {
+                >= 11 => 122, >= 9 => 109, >= 8 => 98, _ => 85
+            });
             _table.SetColumnTitleAlignment(i + 1, HorizontalAlignment.Right);
             _table.SetColumnExpand(i + 1, false);
         }
         layout.AddChild(_table);
         var note = new Label
         {
-            Text = "HP saved counts relic block that absorbed damage. Block is consumed in gain order. A dash means no measured value; indirect effects may be unmeasured.",
+            Text = "HP saved counts relic block that absorbed damage, in gain order. Net gold adds gains and discounts, then subtracts relic costs and blocked income.",
             AutowrapMode = TextServer.AutowrapMode.WordSmart
         };
         note.AddThemeFontSizeOverride("font_size", 15);
@@ -189,7 +196,11 @@ public static class LedgerOverlay
             else _search?.ReleaseFocus();
         };
         var refresh = new Timer { WaitTime = 0.5, Autostart = true, IgnoreTimeScale = true };
-        refresh.Timeout += () => { if (panel.Visible) Refresh(false); };
+        refresh.Timeout += () =>
+        {
+            Tracker.FlushGoldReport();
+            if (panel.Visible) Refresh(false);
+        };
         _layer.AddChild(refresh);
         scene.Root.CallDeferred(Node.MethodName.AddChild, _layer);
     }
@@ -279,7 +290,8 @@ public static class LedgerOverlay
                 total.SetCustomBgColor(i, new Color("263536"));
                 if (i > 0)
                 {
-                    total.SetText(i, Format(rows.Sum(r => Columns[i - 1].Value(r.Totals))));
+                    var measuredNet = Columns[i - 1].Title == "Net gold" && rows.Any(r => HasGold(r.Totals));
+                    total.SetText(i, Format(rows.Sum(r => Columns[i - 1].Value(r.Totals)), measuredNet));
                     total.SetTextAlignment(i, HorizontalAlignment.Right);
                     total.SetTooltipText(i, Columns[i - 1].Tooltip);
                 }
@@ -294,10 +306,12 @@ public static class LedgerOverlay
                 for (var i = 0; i < Columns.Length; i++)
                 {
                     var amount = Columns[i].Value(relic.Totals);
-                    item.SetText(i + 1, Format(amount));
+                    var measuredNet = Columns[i].Title == "Net gold" && HasGold(relic.Totals);
+                    item.SetText(i + 1, Format(amount, measuredNet));
                     item.SetTextAlignment(i + 1, HorizontalAlignment.Right);
                     item.SetTooltipText(i + 1, Columns[i].Tooltip);
-                    item.SetCustomColor(i + 1, amount == 0 ? new Color("64717d") : new Color("e6ecec"));
+                    item.SetCustomColor(i + 1, amount == 0 && !measuredNet ? new Color("64717d")
+                        : amount < 0 ? new Color("ffab96") : measuredNet ? new Color("ffda89") : new Color("e6ecec"));
                 }
             }
             if (vertical != null) vertical.Value = scroll;
@@ -311,5 +325,7 @@ public static class LedgerOverlay
         }
     }
 
-    private static string Format(decimal value) => value == 0 ? "–" : RelicBreakdown.Format(value);
+    private static bool HasGold(MetricTotals t) => t.GoldGained != 0 || t.GoldSaved != 0 || t.GoldLost != 0;
+    private static string Format(decimal value, bool showZero = false) =>
+        value == 0 && !showZero ? "–" : RelicBreakdown.Format(value);
 }
