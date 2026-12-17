@@ -208,7 +208,7 @@ public static class Tracker
                 if (Current.BeginFight(fightId, $"Floor {state.TotalFloor} · {name}"))
                     EventPatches.ResetCombat();
                 RegisterOwnedRelics(state);
-                Status = "Tracking live fight and run totals. F8 opens the report.";
+                Status = "F8 opens or closes the report. Choose a fight or Whole run above.";
                 Save();
             }
         });

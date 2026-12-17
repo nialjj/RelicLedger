@@ -63,10 +63,12 @@ public static class LedgerOverlay
             }
         };
         launch.SetAnchorsPreset(Control.LayoutPreset.BottomRight);
+        // Leave the bottom corner free for the discard pile. The game scales
+        // these canvas offsets along with the End Turn button.
         launch.OffsetLeft = -205;
-        launch.OffsetTop = -59;
+        launch.OffsetTop = -142;
         launch.OffsetRight = -20;
-        launch.OffsetBottom = -18;
+        launch.OffsetBottom = -101;
         launch.AddThemeFontSizeOverride("font_size", 18);
         root.AddChild(launch);
 

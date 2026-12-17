@@ -1,13 +1,15 @@
 # Relic Ledger
 
-Relic Ledger **v0.1.1** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Press **F8** or click **Relic stats** to compare each relic's current fight, previous fights and whole-run totals.
+Relic Ledger **v0.1.2** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Press **F8** or click **Relic stats** to compare each relic's current fight, previous fights and whole-run totals.
 
-[Download v0.1.1](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.1.1.zip) · [55 tested edge cases](EDGE_CASES.md) · [Validation](VALIDATION.md)
+[Download v0.1.2](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.1.2.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+
+Version 0.1.2 moves the button clear of the discard pile and updates the panel hint. It keeps the v0.1.1 accounting rules and save format.
 
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.1.1.zip`.
+2. Extract `RelicLedger-v0.1.2.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
 5. Start or continue a run and press **F8**.
@@ -54,7 +56,9 @@ The mod writes separate files under:
 
 The actual root follows Godot's `user://` directory. Reports are saved at turn/room/fight/run boundaries and by **Save report**. Continuing a run restores its checkpoint, so retrying a fight after quitting does not keep statistics from the abandoned attempt. A saved finished-combat reward screen closes the fight in the checkpoint. The mod does not alter the game's save schema or combat results.
 
-Replays use separate statistics. In co-op, guests can see live totals, but only the host writes game saves. A guest reconnect may lose earlier statistics. Upgrading keeps compatible v0.1.0 reports and checkpoints. Earlier measurements cannot be recalculated retroactively.
+Replays use separate statistics. In co-op, guests can see live totals, but only the host writes game saves. A guest reconnect may lose earlier statistics.
+
+**Upgrading from v0.1.0** preserves existing measurements. That version could count abandoned attempts when a fight was retried without closing the game. Versions 0.1.1 and later protect new checkpoints. Old totals can still include those attempts because the original reports lack enough detail to subtract them reliably.
 
 Uninstall by closing the game and removing `mods\RelicLedger`. Reports remain available.
 
@@ -76,6 +80,6 @@ Managed game integration checks can also be repeated without launching the game:
 .\Tests\IntegrationSmoke.ps1 -GamePath 'D:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2'
 ```
 
-Validation includes core accounting/persistence tests, source propagation through async callbacks, all selected Harmony patch targets against the installed beta, and managed game-method smoke checks. A live graphical playthrough has not been performed. Future beta updates may require changes; only v0.115.0 is targeted here.
+Validation includes core accounting and persistence tests, managed game-method checks, and controlled combat runs with the actual game and F8 panel. See [the results and remaining limits](VALIDATION.md). Future beta updates may require changes.
 
 Reference interfaces were checked against the local game assembly, [Alchyr's StS2 template](https://github.com/Alchyr/ModTemplate-StS2), [Stat The Relics](https://github.com/Lei-Tin/StatTheRelics), and [Damage Charts](https://github.com/brian-gates/sts2-damage-charts). This project is independently implemented.

@@ -90,6 +90,6 @@ Each row gives the expected result and links to its test. All 55 expectations pa
 
 ## What remains to check in the game
 
-A live session is still needed to verify the F8 panel at different resolutions, the search and player selectors during co-op, and the full interactions between these relics and other mods. Co-op guests depend on the host for game saves. A guest reconnect may lose earlier live totals.
+The [in-game tests](VALIDATION.md) cover a 1280×720 viewport and single-player search, combat, totals and retries. Other resolutions, co-op player selection and interactions with other mods remain unverified. Co-op guests depend on the host for game saves. A guest reconnect may lose earlier live totals.
 
 See [build and test instructions](README.md#build-and-verify) and [validation notes](VALIDATION.md).
