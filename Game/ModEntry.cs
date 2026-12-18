@@ -3,8 +3,8 @@ using System.Reflection;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 
-[assembly: AssemblyVersion("0.7.0.0")]
-[assembly: AssemblyFileVersion("0.7.0.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
+[assembly: AssemblyFileVersion("0.8.0.0")]
 
 namespace RelicLedger.Game;
 
@@ -25,7 +25,7 @@ public static class ModEntry
             FoolEffects.Install(harmony);
             CharacterEffects.Install(harmony);
             Tracker.Install(harmony);
-            LedgerOverlay.Install();
+            LedgerOverlay.Install(harmony);
             RelicHover.Install(harmony);
             Tracker.Log($"Loaded for beta v0.115.0; {scopes} effect scopes. Press F8.");
         }

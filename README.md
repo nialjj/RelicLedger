@@ -1,12 +1,21 @@
 # Relic Ledger
 
-Relic Ledger **v0.7.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
+Relic Ledger **v0.8.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
 
-[Download v0.7.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.7.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+[Download v0.8.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.8.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+
+## Reading the ledger
+
+Press **F8** to open the ledger and **Esc** or **F8** to close it. Choose **Whole run** or an encounter. The list shows only relics that contributed in that selection. For example, Gorget shows HP saved and block granted. Icon flashes, generic stack counts and empty cells stay out of the table. You can still inspect an owned relic in the game for the full counters.
+
+- **Relics** shows the main effect first. Click a relic name with a small arrow to see its additional effects.
+- **All effects** lists the total of each measured outcome for the current selection. Choose one to rank just its contributors. Click **Highest first** to reverse the order.
+- **By fight** appears once you have multiple fights. Each bar shows that row's main effect in one encounter, oldest first. Each row uses its own scale. Hover to see the number or click a bar to open the fight. Values earned between fights stay in the run total.
+- **Efficiency & shop** shows block and healing use, prices paid and progress toward breaking even where applicable.
 
 ## Character mechanics
 
-Open **F8 → Mechanics** to see which relics contributed to your character's abilities. Pick a fight or **Whole run**. The tab appears when a relic contributes a tracked effect. Its columns follow that player's run, so you can compare the same stats across fights. The numbers count contributions over time. For example, a Data Disk that grants 1 Focus in each of two fights shows 2 for the run.
+Open **F8 → Mechanics** to see which relics contributed to your character's abilities. Pick a fight or **Whole run**. The tab appears when a relic contributes a tracked effect. The numbers count contributions over time. For example, a Data Disk that grants 1 Focus in each of two fights shows 2 for the run.
 
 | Character | Relic contributions |
 | --- | --- |
@@ -27,7 +36,7 @@ Old reports still open. Character totals begin with effects observed on v0.7.0 o
 
 When a run ends, click **Run report** or press **F8**. You can also open the report during a run. Each row pairs the total with the leading relic and the fight where that effect mattered most. Select a fight name to open its breakdown. Only completed fights with a positive result qualify. Ties go to the earliest encounter.
 
-Use the run picker to revisit the 12 most recent results, including after a restart. Switch to **Relics**, **Mechanics** or **Efficiency & shop** to inspect that run or a single fight. Click a column heading to sort, then click again to reverse the order. Use the player filter to see just one player's contributions.
+Use the run picker to revisit the 12 most recent results, including after a restart. Switch to **Relics**, **Mechanics** or **Efficiency & shop** to inspect that run or a single fight. Use the player filter to see just one player's contributions.
 
 ### Efficiency and shop payback
 
@@ -50,10 +59,10 @@ Purchase prices are separate from the existing net gold metric. Multiple copies 
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.7.0.zip`.
+2. Extract `RelicLedger-v0.8.0.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
-5. Start or continue a run. Hover over an owned relic, click it, or press **F8**.
+5. Start or continue a run. Hover over an owned relic, click it, or press **F8**. Press **Esc** to close the ledger.
 
 The installer discovers Steam libraries and copies only this mod's DLL and manifest. From PowerShell, run `.\Install.ps1 -GamePath "...\Slay the Spire 2"` for a custom location. No BaseLib, Godot editor, asset pack, or network connection is required to use the compiled release.
 
@@ -88,7 +97,7 @@ Combat effects count toward the active fight and run. Purchases and rewards coll
 
 ## Attribution limits
 
-The ledger measures observed effects. HP saved uses first-in, first-out block allocation. It cannot tell whether the player would have died without a relic. Direct damage and bonus damage can describe the same hit. Read the columns separately.
+The ledger measures observed effects. HP saved uses first-in, first-out block allocation. It cannot tell whether the player would have died without a relic. Direct damage and bonus damage can describe the same hit. Read the two values separately.
 
 The Boot gets credit for the extra HP removed after block. Paper Phrog and Paper Krane get credit for their change to Vulnerable or Weak. The ordinary power effect stays with its own source.
 

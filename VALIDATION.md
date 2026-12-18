@@ -4,6 +4,12 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 ## In-game results
 
+### Ledger and Escape in v0.8.0
+
+In an isolated beta client at 1280×720, the saved nine-fight Defect report from v0.7.0 opened without conversion. The main view showed four contributing relics. Lost Coffer had no measured effect and was omitted. Cracked Core showed 134 orb damage and 47 passives. Expanding it revealed 9 Lightning orbs. The fifth chart bar selected fight 5. The best damage link opened fight 9 on floor 17 with 33 damage for that fight and 134 for the run. We also checked the shop view, effect selector, a matching search, and an empty search.
+
+In live combat, Escape closed the ledger with and without search focus. The encounter dropdown and the ledger closed together on Escape. The next Escape opened the game's pause menu. Opening the ledger from the pause menu and closing it with Escape left the game paused. These checks used keyboard and mouse. Controller navigation was not tested.
+
 ### Character mechanics in v0.7.0
 
 A standard solo Defect run at Ascension 0 on seed `SPIRE512` ended in defeat on floor 17. A separate offline test mod picked legal paths and played from the hand at normal energy costs with accelerated animations. It never granted relics or removed enemies. The following measurements came from the game's channel and passive signals and direct enemy HP changes. We matched them against the individual fights, the cumulative F8 totals after each victory and the final report. Three finishing hits had no corresponding damage-history entry. The enemy HP events still recorded the actual losses.
@@ -166,7 +172,7 @@ These were single-player tests. The completed run ended in Act 2. A natural Act 
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **381 assertions across 19 scenarios**, including shared Plating, weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **401 assertions across 20 scenarios**, including shared Plating, weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
 - The managed character tests cover Aim mixed with ordinary sources, unspent stacks, orb ownership and rechanneling, extra passives, full-queue evictions, Forge with multiple blades, Stars, generated Shivs and Osty summons. The ledger tests also cover round-tripping all 33 new measurements, missing fields from older reports and fight selection by owner.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.

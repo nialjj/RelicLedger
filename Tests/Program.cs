@@ -30,8 +30,9 @@ public static class Program
         _assertions += AttributionCases.Run();
         ReportHighlights();
         MechanicAccounting();
+        LedgerDisplaySelection();
         EfficiencyAndPayback();
-        Console.WriteLine($"PASS: {_assertions} assertions across 19 relic ledger scenarios.");
+        Console.WriteLine($"PASS: {_assertions} assertions across 20 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -215,6 +216,47 @@ public static class Program
         var bow = new RelicBreakdown(new MetricTotals { Aim = 12, AimSpent = 6, PowersApplied = 12 }, null, true);
         Equal(true, bow.Highlights("SONG_BOW").Select(h => h.Metric)
             .SequenceEqual(new[] { Metric.Aim, Metric.AimSpent }), "bow prioritizes Aim granted and spent");
+    }
+
+    private static void LedgerDisplaySelection()
+    {
+        var blank = new MetricTotals();
+        Equal(0, LedgerDisplay.Effects(blank).Length, "unused relic has no effect row");
+        Equal(0, LedgerDisplay.Effects(blank, true).Length, "empty fight has no mechanics");
+        Equal(false, LedgerDisplay.HasEfficiency(blank), "empty fight has no efficiency row");
+        var counters = new MetricTotals { Activations = 2, PowersApplied = 4, PurchasePrice = 150 };
+        Equal(0, LedgerDisplay.Effects(counters).Length, "flashes, generic stacks and price stay out of effects");
+        Equal(true, LedgerDisplay.HasEfficiency(counters), "price alone qualifies for shop details");
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<MetricTotals>("{\"Healing\":5}")!;
+        Equal(Metric.Healing, LedgerDisplay.Effects(legacy).Single(), "legacy healing remains visible");
+        Equal(false, LedgerDisplay.HasEfficiency(legacy), "legacy healing has no measured offer");
+        var heal = legacy with { HealingOffered = 6, HealingMeasured = 5 };
+        Equal(Metric.Healing, LedgerDisplay.Effects(heal).Single(), "healing appears only once");
+        Equal(true, LedgerDisplay.HasEfficiency(heal), "measured healing qualifies for efficiency");
+
+        var core = new MetricTotals { Damage = 13, OrbDamage = 13, OrbsChanneled = 1,
+            LightningChanneled = 1, OrbPassives = 1, OrbsEvoked = 1 };
+        var effects = LedgerDisplay.Effects(core);
+        Equal(Metric.Damage, effects.First(), "Cracked Core leads with HP removed");
+        Equal(false, effects.Contains(Metric.LightningChanneled), "a single channel type does not repeat the total");
+        Equal(false, effects.Contains(Metric.OrbDamage), "orb damage counted once");
+        var mechanics = LedgerDisplay.Effects(core, true);
+        Equal(true, mechanics.Contains(Metric.LightningChanneled) && mechanics.Contains(Metric.OrbDamage),
+            "mechanics retain orb type and output");
+        Equal(true, mechanics.All(m => m >= Metric.Focus && core.Get(m) > 0), "only measured mechanics");
+        var block = new MetricTotals { BlockGained = 10, HealthSaved = 6 };
+        Equal(Metric.HealthSaved, LedgerDisplay.Effects(block).First(), "block relic leads with HP saved");
+        Equal(true, LedgerDisplay.HasEfficiency(block), "block qualifies for efficiency");
+        var orb = block with { OrbBlock = 10, Energy = 2, OrbEnergy = 2 };
+        Equal(false, LedgerDisplay.Effects(orb).Any(m => m is Metric.OrbBlock or Metric.OrbEnergy),
+            "ordinary block and energy already include orb output");
+        var bow = new MetricTotals { BonusDamage = 6, Aim = 6, AimSpent = 6, PowersApplied = 6 };
+        Equal(Metric.BonusDamage, LedgerDisplay.Effects(bow).First(), "Song Bow leads with bonus damage");
+
+        var gold = new MetricTotals { GoldSaved = 8 };
+        Equal(Metric.GoldSaved, LedgerDisplay.Effects(gold).Single(), "one discount needs no net row");
+        Equal(true, LedgerDisplay.Effects(gold with { GoldLost = 10 }).Contains(Metric.NetGold),
+            "multiple gold flows show a negative net too");
     }
 
     private static void EfficiencyAndPayback()

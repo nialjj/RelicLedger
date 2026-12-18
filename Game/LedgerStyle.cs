@@ -70,21 +70,4 @@ internal static class LedgerStyle
         CustomMinimumSize = vertical ? new Vector2(1,0) : new Vector2(0,1),
         Color = new Color(color), MouseFilter = Control.MouseFilterEnum.Ignore
     };
-
-    public static void Table(Tree tree)
-    {
-        tree.AddThemeStyleboxOverride("panel", Field(Ink,Ink,0,0,0));
-        tree.AddThemeStyleboxOverride("title_button_normal",Field("2e2927", Rule, 6, 10,0));
-        tree.AddThemeStyleboxOverride("title_button_hover",Field("4a3930", Rule, 6, 10,0));
-        tree.AddThemeStyleboxOverride("title_button_pressed",Field("3d332b", Rule, 6, 10,0));
-        tree.AddThemeStyleboxOverride("selected",Field("433429", Rule,0,0,0));
-        tree.AddThemeStyleboxOverride("selected_focus",Field("433429", Rule,0,0,0));
-        tree.AddThemeColorOverride("guide_color",new Color("393233"));
-        tree.AddThemeColorOverride("title_button_color", new Color("dec49d"));
-        tree.AddThemeColorOverride("font_color", new Color(Ivory));
-        tree.AddThemeFontSizeOverride("title_button_font_size",17);
-        tree.AddThemeFontSizeOverride("font_size",18);
-        tree.AddThemeConstantOverride("v_separation",7);
-        tree.AddThemeConstantOverride("h_separation",10);
-    }
 }

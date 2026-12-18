@@ -46,7 +46,8 @@ public static class RunAnalysis
     {
         (Metric.Damage, "Damage"), (Metric.BonusDamage, "Bonus damage"),
         (Metric.HealthSaved, "HP saved"), (Metric.Healing, "HP healed"),
-        (Metric.CardsDrawn, "Cards drawn"), (Metric.NetGold, "Net gold")
+        (Metric.CardsDrawn, "Cards drawn"), (Metric.NetGold, "Net gold"),
+        (Metric.Energy, "Energy gained"), (Metric.DamageReduced, "Damage reduced")
     };
 
     public static Highlight[] Highlights(LedgerSnapshot run, string owner = "")

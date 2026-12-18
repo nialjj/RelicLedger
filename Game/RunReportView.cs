@@ -73,34 +73,31 @@ internal static class RunReportView
         line.AddChild(Label(value, 20, color));
     }
 
-    private static void Contribution(Container parent, Highlight stat, RelicSnapshot[] rows, Action<string, Metric> jump, bool compact)
+    private static void Leader(Container line, Highlight stat, RelicSnapshot[] rows, bool compact)
     {
-        var line = Row(parent, 28, compact ? 54 : 70);
-        var present = stat.Total != 0 || stat.Best != 0;
-        line.AddChild(Label(stat.Title, 23, present ? Ivory : Muted, 1.13f));
-        line.AddChild(Label(Number(stat.Total), 27, present ? Gold : "897c72", .78f, false, true));
-
         var leader = Add(line, new HBoxContainer { SizeFlagsHorizontal = Fill, SizeFlagsStretchRatio = 2.05f });
+        if (stat.Best <= 0) return;
         leader.AddThemeConstantOverride("separation", 10);
-        var first = stat.Best > 0 ? rows.Where(r => r.Totals.Get(stat.Metric) == stat.Best)
-            .OrderBy(r => r.Source.DisplayName).FirstOrDefault() : null;
-        var icon = first == null ? null : Icon(first.Source.RelicId);
-        var holder = new TextureRect
+        var first = rows.Where(r => r.Totals.Get(stat.Metric) == stat.Best)
+            .OrderBy(r => r.Source.DisplayName).FirstOrDefault();
+        if (first != null && Icon(first.Source.RelicId) is { } icon)
         {
-            Texture = icon, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            CustomMinimumSize = compact ? new Vector2(46,46) : new Vector2(54,54),
-            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
-        };
-        leader.AddChild(holder);
-        leader.AddChild(Label(first == null ? "–" : stat.Leader, 21, Ivory, 1));
-        if (first != null && stat.Best != stat.Total) leader.AddChild(Label(Number(stat.Best),20,Gold));
-        var peak = Add(line, new HBoxContainer { SizeFlagsHorizontal = Fill, SizeFlagsStretchRatio = 2.42f });
-        if (stat.FightId == null)
-        {
-            peak.AddChild(Label("–",21,Muted,1));
-            return;
+            leader.AddChild(new TextureRect
+            {
+                Texture = icon, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                CustomMinimumSize = compact ? new Vector2(46,46) : new Vector2(54,54),
+                SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            });
         }
+        leader.AddChild(Label(stat.Leader, 21, Ivory, 1));
+        if (first != null && stat.Best != stat.Total) leader.AddChild(Label(Number(stat.Best),20,Gold));
+    }
+
+    private static void BestFight(Container line, Highlight stat, Action<string, Metric> jump)
+    {
+        var peak = Add(line, new HBoxContainer { SizeFlagsHorizontal = Fill, SizeFlagsStretchRatio = 2.42f });
+        if (stat.FightId == null) return;
         var link = new Button
         {
             Text = stat.FightLabel, TooltipText = "Inspect " + stat.FightLabel, ClipText = true,
@@ -115,12 +112,12 @@ internal static class RunReportView
         link.AddThemeColorOverride("font_color", new Color(Teal));
         link.Pressed += () => jump(stat.FightId, stat.Metric);
         peak.AddChild(link);
-        peak.AddChild(Label(Number(stat.FightTotal),21,Ivory));
+        if (stat.FightTotal != stat.Total) peak.AddChild(Label(Number(stat.FightTotal),21,Ivory));
     }
 
     // A small copper engraving in the space between the run title and its seed.
     // It scales with the available line width and never pushes the text out.
-    private static Control Skyline()
+    internal static Control Skyline()
     {
         var art = new Control { SizeFlagsHorizontal = Fill, MouseFilter = Control.MouseFilterEnum.Ignore };
         art.Draw += () =>
@@ -184,54 +181,88 @@ internal static class RunReportView
             Count(rows.Length, "relic"), 23, Ivory));
         heading.AddChild(Skyline());
         if (end != null) heading.AddChild(Label("Seed  " + end.Seed, 19, Muted));
+        var gained = rows.Sum(r => r.Totals.GoldGained);
+        var saved = rows.Sum(r => r.Totals.GoldSaved);
+        var lost = rows.Sum(r => r.Totals.GoldLost);
+        var flows = new[] { gained, saved, lost }.Count(n => n > 0);
+        // A zero net can still represent real earnings and losses. A single
+        // gold flow needs no second breakdown beside its total.
+        var visible = RunAnalysis.Highlights(run, owner)
+            .Where(s => s.Total != 0 || (s.Metric == Metric.NetGold && flows > 1))
+            .ToArray();
+        var efficiency = usage.Block > 0 || usage.Offered > 0;
+        var shop = flows > 1 || usage.Spent > 0;
+        if (visible.Length == 0 && !efficiency && !shop)
+        {
+            var empty = Label(end == null ? "No relic effects recorded yet." : "No relic effects recorded.", 25, Muted);
+            empty.HorizontalAlignment = HorizontalAlignment.Center;
+            layout.AddChild(empty);
+            return scroll;
+        }
+
         var body = Row(layout, 39);
-        var page = Column(body, 2.16f, 7);
-        body.AddChild(Line(true));
-        var aside = Column(body,1,10);
-        var header = Row(page,28,38);
-        header.AddChild(Label("Effect",20,Gold,1.13f,true));
-        header.AddChild(Label("Run total",20,Gold,.78f,true,true));
-        header.AddChild(Label("Leading relic",20,Gold,2.05f,true));
-        header.AddChild(Label("Best fight",20,Gold,2.42f,true));
-        page.AddChild(Line());
-        var highlights = RunAnalysis.Highlights(run, owner);
-        var active = highlights.Where(s => s.Total != 0 || s.Best != 0).ToArray();
-        var visible = active.Length == 0 ? highlights : active;
-        var compact = visible.Length > 6;
-        if (compact) page.AddThemeConstantOverride("separation", 4);
-        foreach (var stat in visible)
+        if (visible.Length > 0)
         {
-            Contribution(page,stat,rows,jump,compact);
-            page.AddChild(Line(false, "3b3330"));
+            var compact = visible.Length > 6;
+            var showLeaders = visible.Any(stat => stat.Best > 0);
+            var showFights = visible.Any(stat => stat.FightId != null);
+            var page = Column(body, 2.16f, compact ? 4 : 7);
+            var header = Row(page, 28, 38);
+            header.AddChild(Label("Effect", 20, Gold, 1.13f, true));
+            header.AddChild(Label("Run total", 20, Gold, .78f, true, true));
+            if (showLeaders) header.AddChild(Label("Leading relic", 20, Gold, 2.05f, true));
+            if (showFights) header.AddChild(Label("Best fight", 20, Gold, 2.42f, true));
+            page.AddChild(Line());
+            foreach (var stat in visible)
+            {
+                var line = Row(page, 28, compact ? 54 : 70);
+                var title = Label(stat.Title, 23, Ivory, 1.13f);
+                if (stat.Metric == Metric.NetGold)
+                    title.TooltipText = $"Gained {Number(gained)}   ·   Saved {Number(saved)}   ·   Lost {Number(lost)}";
+                line.AddChild(title);
+                line.AddChild(Label(Number(stat.Total), 27, stat.Total < 0 ? Coral : Gold, .78f, false, true));
+                if (showLeaders) Leader(line, stat, rows, compact);
+                if (showFights) BestFight(line, stat, jump);
+                page.AddChild(Line(false, "3b3330"));
+            }
+            if (!efficiency && !shop) return scroll;
+            body.AddChild(Line(true));
         }
-        var extra = Row(page, 24, 59);
-        foreach (var (key, value) in new[] { ("Damage reduced", rows.Sum(r=>r.Totals.DamageReduced)),
-            ("Energy gained",rows.Sum(r=>r.Totals.Energy)), ("Relic flashes",rows.Sum(r=>r.Totals.Activations)) })
+
+        var aside = Column(body, 1, 10);
+        if (efficiency)
         {
-            extra.AddChild(Label(key,19,Muted,1));
-            extra.AddChild(Label(Number(value),24,Ivory));
+            var title = usage.Block == 0 ? "Healing" : usage.Offered == 0 ? "Block" : "Block & healing";
+            aside.AddChild(Label(title, 28, Gold, 0, true));
+            aside.AddChild(Line());
+            if (usage.Block > 0)
+            {
+                Gauge(aside, "Block used", usage.Absorbed, usage.Block, "86bcb9");
+                if (usage.Unused > 0) Pair(aside, "Unused block", Number(usage.Unused));
+            }
+            if (usage.Offered > 0)
+            {
+                Gauge(aside, "Healing used", usage.Restored, usage.Offered, "dc977b");
+                if (usage.Overheal > 0) Pair(aside, "Overhealing", Number(usage.Overheal));
+            }
         }
-        aside.AddChild(Label("Block & healing", 28, Gold, 0, true));
+        if (!shop) return scroll;
+        if (efficiency) aside.AddChild(new Control { CustomMinimumSize = new Vector2(0, 20) });
+        aside.AddChild(Label(usage.Spent > 0 ? "Gold & purchases" : "Gold", 28, Gold, 0, true));
         aside.AddChild(Line());
-        Gauge(aside, "Block used", usage.Absorbed, usage.Block, "86bcb9");
-        Pair(aside, "Unused block", Number(usage.Unused));
-        aside.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6) });
-        Gauge(aside, "Healing used", usage.Restored, usage.Offered, "dc977b");
-        Pair(aside, "Overhealing", Number(usage.Overheal));
-        aside.AddChild(new Control { CustomMinimumSize = new Vector2(0, 20) });
-        aside.AddChild(Label("Gold & purchases", 28, Gold, 0, true));
-        aside.AddChild(Line());
-        Pair(aside,"Gold gained",Number(rows.Sum(r=>r.Totals.GoldGained)));
-        Pair(aside,"Gold saved",Number(rows.Sum(r=>r.Totals.GoldSaved)));
-        Pair(aside,"Gold lost or blocked",Number(rows.Sum(r=>r.Totals.GoldLost)));
-        Pair(aside,"Spent on relics",Number(usage.Spent));
+        if (flows > 1)
+        {
+            if (gained > 0) Pair(aside, "Gold gained", Number(gained));
+            if (saved > 0) Pair(aside, "Gold saved", Number(saved));
+            if (lost > 0) Pair(aside, "Gold lost or blocked", Number(lost), Coral);
+        }
+        if (usage.Spent > 0) Pair(aside, "Spent on relics", Number(usage.Spent));
         if (usage.Profit is { } profit)
         {
             aside.AddChild(Line());
             Gauge(aside, "Paid back", usage.Returned, usage.Investment, Gold);
             Pair(aside, "After cost", Number(profit), profit >= 0 ? Teal : Coral);
         }
-        header.TooltipText = "Select a fight to inspect its relics. Damage and bonus damage can overlap. Net gold excludes purchase prices.";
         return scroll;
     }
 }
