@@ -4,6 +4,40 @@ Tested on Slay the Spire 2 public beta **v0.115.0**, commit `5b7e59a8`, Steam bu
 
 ## In-game results
 
+### Character mechanics in v0.7.0
+
+A standard solo Defect run at Ascension 0 on seed `SPIRE512` ended in defeat on floor 17. A separate offline test mod picked legal paths and played from the hand at normal energy costs with accelerated animations. It never granted relics or removed enemies. The following measurements came from the game's channel and passive signals and direct enemy HP changes. We matched them against the individual fights, the cumulative F8 totals after each victory and the final report. Three finishing hits had no corresponding damage-history entry. The enemy HP events still recorded the actual losses.
+
+| Floor | Encounter | Cracked Core passives | Enemy HP removed | Strength granted | Plating granted |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 2 | Seapunk | 5 | 14 | 0 | 0 |
+| 3 | Toadpoles | 4 | 10 | 0 | 0 |
+| 4 | Sludge Spinner | 3 | 9 | 0 | 0 |
+| 7 | Haunted Ship | 6 | 18 | 1 | 0 |
+| 8 | Punch Construct | 4 | 10 | 1 | 0 |
+| 12 | Skulking Colony | 5 | 15 | 1 | 4 |
+| 14 | Many Corpse Slugs | 5 | 15 | 1 | 4 |
+| 15 | Fossil Stalker | 4 | 10 | 1 | 4 |
+| 17 | Lagavulin Matriarch | 11 | 33 | 1 | 4 |
+| | **Run** | **47** | **134** | **6** | **16** |
+
+Cracked Core channeled one Lightning per fight. The highest damage and passive count both came from the boss fight. Vajra accounted for 36.17 extra damage across 40 HP losses while owned. Gorget supplied 40 block and saved 22 HP. Bag of Preparation added 6 draws. The ledger recorded 150 gold spent on Vajra.
+
+#### Controlled character checks
+
+Separate offline fixtures used the real beta client, starting relics, scripted relic grants and controlled encounters. Each ended by abandonment to check the saved result. Only the Defect campaign above used ordinary progression in this version.
+
+| Character | Observed result |
+| --- | --- |
+| Defect | Each of two fights produced 13 damage from Cracked Core, 13 from Symbiotic Virus and 4 from the Gold-Plated Cables repeat. Data Disk gave 1 Focus and Runic Capacitor gave 3 slots each fight. A separately channeled Frost orb gave 6 block without crediting a relic. |
+| Fool | In both fights a Strike left all 6 Aim intact. Foolish Shot consumed all 6. Song Bow's totals were 12 Aim granted, 12 spent and 12 bonus damage. Exercise Mat gave 12 Stretch. Twine triggered on two dislodges for 8 block. |
+| Regent | Divine Right granted 3 Stars. Fencing Manual forged 10 on the Sovereign Blade. |
+| Necrobinder | Bound Phylactery gave Osty 1 HP. The ledger recorded no player healing. |
+| Silent | Ninja Scroll created 3 Shivs. Bag of Marbles applied 1 Vulnerable. Ring of the Snake added 2 draws. |
+| Ironclad | Vajra gave 1 Strength and Gorget gave 4 Plating. |
+
+We checked inventory hover and inspection for Cracked Core and Song Bow, followed the report's best-fight links, and reopened the Fool and Regent reports after restarting. One early five-character fixture crashed in the game's input settings code while rebuilding the main menu. We repeated the tests in shorter sessions. The cause of that crash is unconfirmed. These cases do not establish coverage of every relic combination or multiplayer setup.
+
 ### A complete run on v0.6.0
 
 On December 18, 2026, the Ironclad played a standard solo run at Ascension 0 on seed `SPIRE512`. The run ended in defeat against the Knowledge Demon on floor 33. A separate offline test mod chose legal destinations on the generated map, played cards from the hand at their actual energy cost, chose rewards and used the game's normal enemy turns. It sped up animations. No test commands granted relics, removed enemies or chose the outcome.
@@ -132,7 +166,8 @@ These were single-player tests. The completed run ended in Act 2. A natural Act 
 ## Automated checks
 
 - Compilation against the installed game, GodotSharp and bundled Harmony: passed.
-- Core tests passed **238 assertions across 18 scenarios**, including shared Plating, weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- Core tests passed **381 assertions across 19 scenarios**, including shared Plating, weighted efficiency, purchase payback, report leaders, the two-row hover limit, owner isolation, immutable tooltip reads, new acquisitions and tiny fractional values. The [55-case checklist](EDGE_CASES.md) maps expected behavior to the test files.
+- The managed character tests cover Aim mixed with ordinary sources, unspent stacks, orb ownership and rechanneling, extra passives, full-queue evictions, Forge with multiple blades, Stars, generated Shivs and Osty summons. The ledger tests also cover round-tripping all 33 new measurements, missing fields from older reports and fight selection by owner.
 - The power attribution sweep checked 18,755 combinations of stack sources and remaining amounts. The additional randomized checks covered 50,000 block operations and 300,000 damage modifier states in separate development runs.
 - Managed integration using the game's .NET 9 runtime: passed. **291 relic scopes, 304 power scopes and 88 event boundaries** installed.
 - Real managed creature damage, healing and block methods retained their results. Dry-run mutations, overkill, overhealing and original exceptions behaved correctly.

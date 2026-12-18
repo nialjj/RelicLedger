@@ -23,7 +23,8 @@ internal static class EffectScopes
 {
     private static readonly AsyncLocal<RelicSource?> Active = new();
     private static readonly AsyncLocal<PlatingPower?> Plating = new();
-    private readonly record struct Scope(RelicSource? Source, PlatingPower? Plating);
+    private static readonly AsyncLocal<RelicSource?> Orb = new();
+    internal readonly record struct Scope(RelicSource? Source, PlatingPower? Plating, RelicSource? Orb);
     private static readonly Dictionary<short, OpCode> Opcodes = typeof(OpCodes)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(f => f.FieldType == typeof(OpCode))
@@ -32,6 +33,16 @@ internal static class EffectScopes
 
     public static RelicSource? Current => Active.Value;
     public static PlatingPower? CurrentPlating => Plating.Value;
+    public static RelicSource? CurrentOrb => Orb.Value;
+
+    internal static Scope EnterOrb(RelicSource? source)
+    {
+        var prior = new Scope(Active.Value, Plating.Value, Orb.Value);
+        Active.Value = source;
+        Plating.Value = null;
+        Orb.Value = source;
+        return prior;
+    }
 
     public static int Install(Harmony harmony)
     {
@@ -94,7 +105,8 @@ internal static class EffectScopes
 
     private static void RelicPrefix(AbstractModel __instance, out Scope __state)
     {
-        __state = new(Active.Value, Plating.Value);
+        __state = new(Active.Value, Plating.Value, Orb.Value);
+        Orb.Value = null;
         // A merged Plating grant has no single owner. Retain its identity across
         // the command so its actual block can be divided by stack provenance.
         Plating.Value = __instance as PlatingPower;
@@ -114,15 +126,17 @@ internal static class EffectScopes
 
     private static void ClearPrefix(out Scope __state)
     {
-        __state = new(Active.Value, Plating.Value);
+        __state = new(Active.Value, Plating.Value, Orb.Value);
         Active.Value = null;
         Plating.Value = null;
+        Orb.Value = null;
     }
 
-    private static Exception? Restore(Exception? __exception, Scope __state)
+    internal static Exception? Restore(Exception? __exception, Scope __state)
     {
         Active.Value = __state.Source;
         Plating.Value = __state.Plating;
+        Orb.Value = __state.Orb;
         return __exception;
     }
 

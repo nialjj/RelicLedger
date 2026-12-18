@@ -10,7 +10,13 @@ public enum Metric
 {
     Damage, CardsDrawn, Healing, BlockGained, HealthSaved, Energy,
     Activations, PowersApplied, BonusDamage, DamageReduced,
-    GoldGained, GoldSaved, GoldLost, NetGold, PurchasePrice, HealingOffered, HealingMeasured
+    GoldGained, GoldSaved, GoldLost, NetGold, PurchasePrice, HealingOffered, HealingMeasured,
+    Focus, FocusLost, Aim, AimSpent, Stretch, ArrowDislodges,
+    OrbsChanneled, OrbsEvoked, OrbSlots, OrbPassives, OrbDamage, OrbBlock,
+    OrbEnergy, LightningChanneled, FrostChanneled, DarkChanneled, PlasmaChanneled, GlassChanneled,
+    Stars, Forge, OstyHp, Doom, ShivsCreated, Poison,
+    Strength, Dexterity, Vigor, Plating, Thorns, Weak,
+    Vulnerable, Artifact, Intangible,
 }
 
 /// <summary>An owner's relic type. Duplicate copies of the same relic are grouped.</summary>
@@ -21,7 +27,7 @@ public sealed record RelicSource(string OwnerId, string RelicId, string DisplayN
     internal static string KeyFor(string ownerId, string relicId) => ownerId + "\u001f" + relicId;
 }
 
-public sealed record MetricTotals
+public sealed partial record MetricTotals
 {
     public decimal Damage { get; init; }
     public decimal CardsDrawn { get; init; }
@@ -71,7 +77,7 @@ public sealed record MetricTotals
         Metric.PurchasePrice => PurchasePrice,
         Metric.HealingOffered => HealingOffered,
         Metric.HealingMeasured => HealingMeasured,
-        _ => throw new ArgumentOutOfRangeException(nameof(metric))
+        _ => ReadMechanic(metric)
     };
 
     internal MetricTotals Add(Metric metric, decimal amount) => metric switch
@@ -94,7 +100,7 @@ public sealed record MetricTotals
         Metric.PurchasePrice => this with { PurchasePrice = PurchasePrice + amount },
         Metric.HealingOffered => this with { HealingOffered = HealingOffered + amount },
         Metric.HealingMeasured => this with { HealingMeasured = HealingMeasured + amount },
-        _ => throw new ArgumentOutOfRangeException(nameof(metric))
+        _ => AddMechanic(metric, amount)
     };
 }
 

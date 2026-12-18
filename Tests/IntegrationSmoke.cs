@@ -261,9 +261,12 @@ public static partial class IntegrationSmoke
             Check(Active.Value == null, "Scope was not restored");
             NumericObservers(ledger, source, enemy, ally);
             MixedPlating(ledger, ally);
+            FoolCases(harmony, ally);
             DrawCases(ledger, source, ally.Player!);
             ExtraDamageCases(ledger, source, enemy, ally);
             MerchantCases();
+            OrbCases(harmony);
+            CharacterCases(harmony);
             WalletCases();
             EfficiencyCases();
             RestHealingCases();

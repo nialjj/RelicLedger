@@ -54,7 +54,14 @@ public static class RunAnalysis
         bool Include(RelicSnapshot row) => owner.Length == 0 || row.Source.OwnerId == owner;
         var players = run.Relics.Select(r => r.Source.OwnerId).Distinct().OrderBy(s => s).ToArray();
         var rows = run.Relics.Where(Include).ToArray();
-        return Categories.Select(category =>
+        // Keep individual elements and the per-orb subsets on the Mechanics page.
+        var special = Mechanics.Present(rows).Where(m => m.Metric is not
+            (>= Metric.OrbDamage and <= Metric.GlassChanneled))
+            .Select(m => (m.Metric, Title: m.Metric switch
+            {
+                Metric.OrbsChanneled => "Orbs channeled", Metric.OrbsEvoked => "Orbs evoked", _ => m.Title
+            }));
+        return Categories.Concat(special).Select(category =>
         {
             decimal Amount(RelicSnapshot r) => r.Totals.Get(category.Metric);
             var best = rows.Select(Amount).DefaultIfEmpty(0m).Max();

@@ -73,9 +73,9 @@ internal static class RunReportView
         line.AddChild(Label(value, 20, color));
     }
 
-    private static void Contribution(Container parent, Highlight stat, RelicSnapshot[] rows, Action<string, Metric> jump)
+    private static void Contribution(Container parent, Highlight stat, RelicSnapshot[] rows, Action<string, Metric> jump, bool compact)
     {
-        var line = Row(parent, 28, 70);
+        var line = Row(parent, 28, compact ? 54 : 70);
         var present = stat.Total != 0 || stat.Best != 0;
         line.AddChild(Label(stat.Title, 23, present ? Ivory : Muted, 1.13f));
         line.AddChild(Label(Number(stat.Total), 27, present ? Gold : "897c72", .78f, false, true));
@@ -89,7 +89,8 @@ internal static class RunReportView
         {
             Texture = icon, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-            CustomMinimumSize = new Vector2(54,54), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
+            CustomMinimumSize = compact ? new Vector2(46,46) : new Vector2(54,54),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter
         };
         leader.AddChild(holder);
         leader.AddChild(Label(first == null ? "–" : stat.Leader, 21, Ivory, 1));
@@ -170,7 +171,9 @@ internal static class RunReportView
             Name = "RunReport", SizeFlagsVertical = Fill, SizeFlagsHorizontal = Fill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled
         };
-        var layout = Column(scroll,1,13);
+        var inset = Add(scroll, new MarginContainer { SizeFlagsHorizontal = Fill });
+        inset.AddThemeConstantOverride("margin_right", 12);
+        var layout = Column(inset,1,13);
         var rows = run.Relics.Where(r => owner.Length == 0 || owner == r.Source.OwnerId).ToArray();
         var usage = ResourceUse.Combine(rows.Select(r => ResourceUse.For(r.Totals, r.Source.RelicId)));
         var heading = Row(layout, 23, 104);
@@ -192,14 +195,18 @@ internal static class RunReportView
         header.AddChild(Label("Best fight",20,Gold,2.42f,true));
         page.AddChild(Line());
         var highlights = RunAnalysis.Highlights(run, owner);
-        foreach (var stat in highlights.OrderByDescending(s => s.Total != 0 || s.Best != 0))
+        var active = highlights.Where(s => s.Total != 0 || s.Best != 0).ToArray();
+        var visible = active.Length == 0 ? highlights : active;
+        var compact = visible.Length > 6;
+        if (compact) page.AddThemeConstantOverride("separation", 4);
+        foreach (var stat in visible)
         {
-            Contribution(page,stat,rows,jump);
+            Contribution(page,stat,rows,jump,compact);
             page.AddChild(Line(false, "3b3330"));
         }
         var extra = Row(page, 24, 59);
         foreach (var (key, value) in new[] { ("Damage reduced", rows.Sum(r=>r.Totals.DamageReduced)),
-            ("Energy gained",rows.Sum(r=>r.Totals.Energy)), ("Relic triggers",rows.Sum(r=>r.Totals.Activations)) })
+            ("Energy gained",rows.Sum(r=>r.Totals.Energy)), ("Relic flashes",rows.Sum(r=>r.Totals.Activations)) })
         {
             extra.AddChild(Label(key,19,Muted,1));
             extra.AddChild(Label(Number(value),24,Ivory));

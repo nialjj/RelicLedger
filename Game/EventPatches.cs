@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.ValueProps;
 using RelicLedger.Core;
 
@@ -195,10 +196,43 @@ public static class EventPatches
         {
             var key=PowerKeys.GetValue(power,_=>new()).Key;
             if(Powers.Amount(key)==0 && oldAmount>0)Powers.Set(key,oldAmount);
+            if (power is AimPower && newAmount < oldAmount)
+                FoolEffects.ObservePowerChange(power,oldAmount,newAmount);
             Powers.Set(key,Math.Max(0,newAmount),source);
-            if(newAmount>oldAmount)Tracker.Record(source,Metric.PowersApplied,newAmount-Math.Max(0,oldAmount));
+            if (source == null || newAmount == oldAmount) return;
+            if (newAmount < oldAmount)
+            {
+                if (power is FocusPower) Tracker.Record(source, Metric.FocusLost, (decimal)oldAmount - newAmount);
+                return;
+            }
+            Tracker.Record(source, Metric.PowersApplied, newAmount - Math.Max(0,oldAmount));
+            // Count the actual delta even when Focus or Strength starts below zero.
+            Metric? effect = power switch
+            {
+                AimPower => Metric.Aim,
+                FocusPower => Metric.Focus,
+                StretchPower => Metric.Stretch,
+                StrengthPower => Metric.Strength,
+                DexterityPower => Metric.Dexterity,
+                ThornsPower => Metric.Thorns,
+                PlatingPower => Metric.Plating,
+                VigorPower => Metric.Vigor,
+                PoisonPower => Metric.Poison,
+                DoomPower => Metric.Doom,
+                VulnerablePower => Metric.Vulnerable,
+                WeakPower => Metric.Weak,
+                ArtifactPower => Metric.Artifact,
+                IntangiblePower => Metric.Intangible,
+                _ => null
+            };
+            if (effect is { } metric) Tracker.Record(source, metric, (decimal)newAmount - oldAmount);
         }
     }
+    internal static IReadOnlyDictionary<RelicSource, decimal> PowerShares(PowerModel power)
+    {
+        lock (Tracker.Gate) return Powers.Shares(PowerKeys.GetValue(power, _ => new()).Key);
+    }
+
     public static RelicSource? PowerSource(PowerModel power)
     {
         lock(Tracker.Gate)

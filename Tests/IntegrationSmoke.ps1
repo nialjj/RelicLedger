@@ -28,6 +28,8 @@ $response=Join-Path $WorkPath 'compile.rsp'
     $references+('/reference:"'+$mod+'"')+('"'+(Join-Path $PSScriptRoot 'IntegrationSmoke.cs')+'"')+
     ('"'+(Join-Path $PSScriptRoot 'EffectCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'CheckpointCases.cs')+'"')+
     ('"'+(Join-Path $PSScriptRoot 'MerchantCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'WalletCases.cs')+'"')+
+    ('"'+(Join-Path $PSScriptRoot 'OrbCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'CharacterCases.cs')+'"')+
+    ('"'+(Join-Path $PSScriptRoot 'FoolCases.cs')+'"')+
     ('"'+(Join-Path $PSScriptRoot 'EfficiencyCases.cs')+'"')+('"'+(Join-Path $PSScriptRoot 'RestHealingCases.cs')+'"') |
     Set-Content -LiteralPath $response -Encoding utf8
 & $dotnetExe $Compiler "@$response"

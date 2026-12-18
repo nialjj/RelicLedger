@@ -1,14 +1,33 @@
 # Relic Ledger
 
-Relic Ledger **v0.6.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
+Relic Ledger **v0.7.0** tracks relic effects in Slay the Spire 2 **public beta v0.115.0**. Hover for highlights, click for details or press **F8** for sortable statistics, shop payback and a post-run report.
 
-[Download v0.6.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.6.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+[Download v0.7.0](https://github.com/nialjj/RelicLedger/raw/refs/heads/main/RelicLedger-v0.7.0.zip) · [55 tested edge cases](EDGE_CASES.md) · [In-game results](VALIDATION.md)
+
+## Character mechanics
+
+Open **F8 → Mechanics** to see which relics contributed to your character's abilities. Pick a fight or **Whole run**. The tab appears when a relic contributes a tracked effect. Its columns follow that player's run, so you can compare the same stats across fights. The numbers count contributions over time. For example, a Data Disk that grants 1 Focus in each of two fights shows 2 for the run.
+
+| Character | Relic contributions |
+| --- | --- |
+| Defect | Focus gained and lost, orb slots, channels by type, passive triggers, evocations, orb damage, block and energy |
+| Fool | Aim gained and spent, Stretch and arrow dislodges that triggered Twine |
+| Regent | Stars gained and Forge added to the Sovereign Blade |
+| Necrobinder | HP from relic summons of Osty and Doom applied |
+| Silent | Shivs created and Poison applied |
+| Ironclad and shared effects | Strength, Dexterity, Vigor, Plating, Thorns, Weak, Vulnerable, Artifact and Intangible |
+
+The ledger follows the relic, even when another character acquires it. A Lightning orb keeps its source when it triggers later. Cracked Core gets its ordinary passive and evoke. Gold-Plated Cables gets only the extra passive, and Emotion Chip gets the passive it forces. Orb damage, block and energy are already included in the **Relics** totals. Focus is recorded separately. The ledger doesn't guess how much extra damage came from Focus or Infused Core.
+
+Song Bow shows Aim even before you fire. Only Aim consumed by an eligible attack counts as spent. When a card and a relic grant Aim together, the relic receives its share of the expenditure. Unused Aim at the end of combat earns no spending credit. Twine's block and HP saved remain in the regular stats.
+
+Old reports still open. Character totals begin with effects observed on v0.7.0 or later.
 
 ## Post-run report
 
 When a run ends, click **Run report** or press **F8**. You can also open the report during a run. Each row pairs the total with the leading relic and the fight where that effect mattered most. Select a fight name to open its breakdown. Only completed fights with a positive result qualify. Ties go to the earliest encounter.
 
-Use the run picker to revisit the 12 most recent results, including after a restart. Switch to **Relics** or **Efficiency & shop** to inspect that run or a single fight. Click a column heading to sort, then click again to reverse the order. Use the player filter to see just one player's contributions.
+Use the run picker to revisit the 12 most recent results, including after a restart. Switch to **Relics**, **Mechanics** or **Efficiency & shop** to inspect that run or a single fight. Click a column heading to sort, then click again to reverse the order. Use the player filter to see just one player's contributions.
 
 ### Efficiency and shop payback
 
@@ -22,16 +41,16 @@ Purchase prices are separate from the existing net gold metric. Multiple copies 
 
 ## Reading relic stats
 
-**Hover over an owned relic** for one or two live stats below the original description. Anchor shows HP saved and block gained. Vajra shows bonus damage, Bronze Scales shows damage, and Bag of Preparation shows cards drawn. A trigger or power count appears on hover only if there is no more useful outcome to show.
+**Hover over an owned relic** for one or two live stats below the original description. Anchor shows HP saved and block gained. Vajra shows bonus damage, Bronze Scales shows damage, and Bag of Preparation shows cards drawn. A flash or power count appears on hover only if there is no more useful outcome to show.
 
-**Click the relic** to open the game's inspection menu. The panel on the left lists all the effects recorded for that relic, including triggers and applied power stacks where available. Use the arrows to switch relics. The original description and keyword tips stay visible.
+**Click the relic** to open the game's inspection menu. The panel on the left lists all the effects recorded for that relic, including flashes and applied power stacks where available. Use the arrows to switch relics. The original description and keyword tips stay visible.
 
 **Fight** and **Run** compare the current encounter with the whole run. Between encounters the first column changes to **Last fight**. Relics acquired afterward have no column for that fight. **No tracked effects yet** means the ledger has no measurements for that relic. All views use the same per-player records and retain the previous save format.
 
 ## Install
 
 1. Close Slay the Spire 2.
-2. Extract `RelicLedger-v0.6.0.zip`.
+2. Extract `RelicLedger-v0.7.0.zip`.
 3. Double-click `Install.cmd` in the extracted folder. For a manual install, copy `RelicLedger.dll` and `mod_manifest.json` into `Slay the Spire 2\mods\RelicLedger\`.
 4. Launch the game, enable **Relic Ledger** in the Modding screen, and restart if prompted.
 5. Start or continue a run. Hover over an owned relic, click it, or press **F8**.
@@ -50,7 +69,7 @@ The installer discovers Steam libraries and copies only this mod's DLL and manif
 | HP saved | Relic block consumed by damage, in gain order. Base block is spent before bonus block from the same grant. Expired or removed block earns no credit. |
 | Reduced | Incoming damage removed by observed multipliers and HP-loss modifiers. Only applied results count. This can include damage that would have been blocked. |
 | Energy | Energy actually gained directly from relic effects. |
-| Triggers | Relic flashes. A flash can occur without a measurable benefit. |
+| Flashes | Number of times the relic flashed. Some relics apply their effects silently. |
 | Powers | Positive power stacks granted by a relic. |
 | Gold gained | Actual relic payouts and extra coins awarded by Bowler Hat. |
 | Gold saved | Shop discounts on completed purchases, measured from the price after any ordinary sale. |
@@ -73,7 +92,7 @@ The ledger measures observed effects. HP saved uses first-in, first-out block al
 
 The Boot gets credit for the extra HP removed after block. Paper Phrog and Paper Krane get credit for their change to Vulnerable or Weak. The ordinary power effect stays with its own source.
 
-Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned. Additive Strength and Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, RNG changes, future value of cards drawn, orb attribution, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes. Other mods' custom callbacks are not automatically covered.
+Relic-created powers can deal delayed damage when the entire power instance has one known relic source. Mixed-source delayed power damage is left unassigned. Additive Strength and Dexterity contributions can still be split by stack share. Energy capacity, card-cost discounts, card upgrades, extra potion slots, RNG changes, future value of cards drawn, and other indirect effects are not converted into guessed damage or HP saved. Unsupported effects remain unmeasured. Only effectful callbacks found in the installed game's assembly receive source scopes. Other mods' custom callbacks are not automatically covered.
 
 Enabling the mod halfway through a run cannot reconstruct earlier effects. Old checkpoints keep their healing totals. Healing efficiency uses only the offers and corresponding restored HP measured since v0.5.0. Earlier purchases and pre-update finished runs cannot be reconstructed. Existing archives retain their original numbers.
 

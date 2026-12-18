@@ -1,9 +1,9 @@
 {
   "id": "RelicLedger",
   "name": "Relic Ledger",
-  "author": "Local mod",
-  "description": "Hover for highlights, click for details or press F8 for sortable stats, efficiency, shop payback and post-run reports.",
-  "version": "0.6.0",
+  "author": "Relic Ledger contributors",
+  "description": "Hover for highlights, click for details or press F8 for fight stats, character mechanics, shop payback and post-run reports.",
+  "version": "0.7.0",
   "min_game_version": "0.115.0",
   "has_pck": false,
   "has_dll": true,

@@ -72,7 +72,7 @@ internal static class ObservedEffects
 
     private static void HealPostfix(Creature __instance, decimal amount, DeltaState __state, bool __runOriginal) => Observe(() =>
     {
-        if (!__runOriginal || !IsAllied(__instance)) return;
+        if (!__runOriginal || !IsAllied(__instance) || CharacterEffects.InSummon(__instance)) return;
         // HealInternal receives the full offer, even at max HP. The game
         // truncates the resulting HP to whole points after capping it.
         var offered = decimal.Truncate(amount);
@@ -97,7 +97,11 @@ internal static class ObservedEffects
     {
         if (__state.DryRun || !__instance.IsEnemy || __state.Source is null) return;
         var lost = __state.Before - __instance.CurrentHp;
-        if (lost > 0) Tracker.Record(__state.Source, Metric.Damage, lost);
+        if (lost > 0)
+        {
+            Tracker.Record(__state.Source, Metric.Damage, lost);
+            if (EffectScopes.CurrentOrb == __state.Source) Tracker.Record(__state.Source, Metric.OrbDamage, lost);
+        }
     });
 
     private static void BlockPrefix(Creature __instance, out DeltaState __state) =>
@@ -116,7 +120,12 @@ internal static class ObservedEffects
             // Restoring a combat or another mod may leave some initial block
             // unattributed. Add only the missing amount before this mutation.
             ledger.ReconcileBlock(key, __state.Before);
-            if (delta > 0) EventPatches.RecordBlockGain(__instance, delta, __state.Source);
+            if (delta > 0)
+            {
+                EventPatches.RecordBlockGain(__instance, delta, __state.Source);
+                if (EffectScopes.CurrentOrb is { } orb && orb == __state.Source)
+                    Tracker.Record(orb, Metric.OrbBlock, delta);
+            }
             else if (_damagingBlock is not null && _damagingBlock.TryGetValue(__instance, out var depth) && depth > 0)
                 ledger.ConsumeBlock(key, -delta);
             else
@@ -155,7 +164,11 @@ internal static class ObservedEffects
     {
         if (__state.Source is null) return;
         var gained = __instance.Energy - __state.Before;
-        if (gained > 0) Tracker.Record(__state.Source, Metric.Energy, gained);
+        if (gained > 0)
+        {
+            Tracker.Record(__state.Source, Metric.Energy, gained);
+            if (EffectScopes.CurrentOrb == __state.Source) Tracker.Record(__state.Source, Metric.OrbEnergy, gained);
+        }
     });
 
     private static void FlashPostfix(RelicModel __instance) => Observe(() =>

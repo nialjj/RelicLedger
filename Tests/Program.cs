@@ -29,8 +29,9 @@ public static class Program
         MergedPowerProvenance();
         _assertions += AttributionCases.Run();
         ReportHighlights();
+        MechanicAccounting();
         EfficiencyAndPayback();
-        Console.WriteLine($"PASS: {_assertions} assertions across 18 relic ledger scenarios.");
+        Console.WriteLine($"PASS: {_assertions} assertions across 19 relic ledger scenarios.");
     }
 
     private static void OutsideCombatAndFightTotals()
@@ -138,7 +139,7 @@ public static class Program
         });
         Equal(2, mixed.Highlights("MIXED").Count(), "hover never exceeds two rows");
         Equal(true, mixed.Details("MIXED").Select(x => x.Metric).OrderBy(m => m).SequenceEqual(
-            Enum.GetValues<Metric>().Where(m => m is not (Metric.PurchasePrice or Metric.HealingMeasured or Metric.HealingOffered))),
+            Enum.GetValues<Metric>().Where(m => m <= Metric.NetGold)),
             "inspect includes every measured effect exactly once");
     }
 
@@ -167,6 +168,53 @@ public static class Program
         Equal("second", solo.Single(h => h.Metric == Metric.CardsDrawn).FightId, "opens the right encounter");
         Equal(7, solo.Single(h => h.Metric == Metric.Damage).Total, "filter recap by owner");
         Equal(-4, solo.Single(h => h.Metric == Metric.NetGold).Total, "negative net preserved");
+    }
+
+    private static void MechanicAccounting()
+    {
+        var ledger = new Ledger("mechanics");
+        var old = System.Text.Json.JsonSerializer.Deserialize<MetricTotals>("{\"Damage\":9}")!;
+        Equal(true, Mechanics.All.Select(m => m.Metric).SequenceEqual(
+            Enum.GetValues<Metric>().Where(m => m >= Metric.Focus)), "every character metric has a label");
+        ledger.BeginFight("a", "First fight");
+        foreach (var m in Mechanics.All)
+        {
+            Equal(0, old.Get(m.Metric), $"missing {m.Title} defaults to zero");
+            Throws<ArgumentOutOfRangeException>(() => ledger.Record(Relic, m.Metric, -1), $"no negative {m.Title}");
+            ledger.Record(Relic, m.Metric, (int)m.Metric);
+        }
+        ledger.EndFight();
+        ledger.BeginFight("b", "Second fight");
+        foreach (var m in Mechanics.All) ledger.Record(Relic, m.Metric, 1);
+        ledger.Record(Other, Metric.Focus, 99);
+        ledger.EndFight();
+        var json = System.Text.Json.JsonSerializer.Serialize(ledger.Snapshot());
+        var state = Ledger.Restore(System.Text.Json.JsonSerializer.Deserialize<LedgerSnapshot>(json)!).Snapshot();
+        Equal(Mechanics.All.Count, Mechanics.Present(state.Relics).Length, "mechanics columns survive reload");
+        foreach (var m in Mechanics.All)
+        {
+            Equal((decimal)m.Metric, state.Fights.First().Relics.Single().Totals.Get(m.Metric), $"first {m.Title}");
+            Equal((decimal)m.Metric + 1, Row(state, Relic).Get(m.Metric), $"run {m.Title}");
+        }
+        var focus = RunAnalysis.Highlights(state, Relic.OwnerId).Single(h => h.Metric == Metric.Focus);
+        Equal("a", focus.FightId, "report links to the owner's strongest Focus fight");
+        Equal((decimal)Metric.Focus + 1, focus.Total, "other player excluded from report");
+        Equal(true, RunAnalysis.Highlights(state).Any(h => h.Metric == Metric.Strength), "shared powers in report");
+        Equal(false, RunAnalysis.Highlights(state).Any(h => h.Metric == Metric.OrbDamage), "no duplicate orb damage row");
+        var empty = new RelicBreakdown(new MetricTotals(), null, false);
+        Equal(Metric.Focus, empty.Highlights("DATA_DISK").Single().Metric, "new disk shows zero Focus");
+        Equal(Metric.AimSpent, empty.Highlights("SONG_BOW").Last().Metric, "unspent Aim shown as zero");
+
+        var core = new RelicBreakdown(new MetricTotals { Damage = 9, OrbDamage = 9,
+            OrbsChanneled = 1, LightningChanneled = 1, OrbPassives = 2 }, null, true);
+        Equal(true, core.Highlights("CRACKED_CORE").Select(h => h.Label)
+            .SequenceEqual(new[] { "Orb damage", "Orbs channeled" }), "orb hover has two distinct outcomes");
+        Equal(true, core.Details("CRACKED_CORE").Select(h => h.Metric).SequenceEqual(new[]
+            { Metric.Damage, Metric.OrbsChanneled, Metric.OrbPassives, Metric.LightningChanneled }),
+            "details include type and triggers without duplicate damage");
+        var bow = new RelicBreakdown(new MetricTotals { Aim = 12, AimSpent = 6, PowersApplied = 12 }, null, true);
+        Equal(true, bow.Highlights("SONG_BOW").Select(h => h.Metric)
+            .SequenceEqual(new[] { Metric.Aim, Metric.AimSpent }), "bow prioritizes Aim granted and spent");
     }
 
     private static void EfficiencyAndPayback()

@@ -3,8 +3,8 @@ using System.Reflection;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 
-[assembly: AssemblyVersion("0.6.0.0")]
-[assembly: AssemblyFileVersion("0.6.0.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyFileVersion("0.7.0.0")]
 
 namespace RelicLedger.Game;
 
@@ -21,6 +21,9 @@ public static class ModEntry
             MerchantGold.Install(harmony);
             RestHealing.Install(harmony);
             var scopes = EffectScopes.Install(harmony);
+            OrbEffects.Install(harmony);
+            FoolEffects.Install(harmony);
+            CharacterEffects.Install(harmony);
             Tracker.Install(harmony);
             LedgerOverlay.Install();
             RelicHover.Install(harmony);
